@@ -860,3 +860,212 @@ ERROR - 2026-04-02T23:27:49Z - Dataset not found: global-reanalysis-phy-001-031-
 - Search the web for all declared fisheries economic disasters in Alaska since 2014. 
 - Make a map showing locations and labelling each.
 - Include pending disasters, and label them the same way as declared disasters.
+
+# New SST plots
+- Continue on the presentation figures. 
+- Replot the SST fig with a GAM trendline fit to each time series.
+- I don't need test statistics or an AR(1) structure. This is simply the trend line for illustration purposes, without any error ribbon. The linear fit is fine.
+- Now create a plot of residual values for each time series. Same format and style as the SST plot, and with a light grey horizontal line at 0 on the y axis.
+- Update the SST plot with year tick marks every 10 years.
+- Make the SST plot 15% narrower, same height, same font sizes if possible. Ignore the residual plot.
+
+# White noise / red noise plot
+- Revamp the example plots of red and white noise that is already in this repo to match other presentation figs.
+- Add the figure to the presentation figs folder.
+
+# Borealization trend
+- Find borealization_temporal_trend.rds in the data folder.
+- Plot the annual trend and the time series of 15-year rolling window AR(1) values. 
+- Add the plot to presentation_figs.
+
+# Revise
+- Make the SST AR(1) plot wider, and add tick marks every 10 years.
+
+# EOF map
+- Make a version of the SLP EOF map as a standalone presentation figure.
+- Restrict the longitude to the area used in other maps.\
+- Put the legend at the bottom of the plot.
+- Make the y-axis labels and titles black.
+
+# Fade
+- Follow these directions to make a slide to use to fade in the AR(1) time series: What I need is one extra export from your plotting script: the same figure with the SST AR(1) lines turned off (keeping the size, axes and layout, so the two images line up exactly). Ideally it would also hide the SST AR(1) axis labels and legend entry. 
+- Make a version of the MLD AR(1) vs AL SD plot that will also lay exactly on the stacked AL SD plot for fading in.
+
+# Conceptual figure
+- Suggest a conceptual figure that summarizes the central hypothesis supported by this work - that nonstationary AL variability drives nonstationary MLD autocorrelation, which drives nonstationarly SST autocorrelation.
+
+# Revise
+- This has to be more visual, much less text, no statistics.
+
+# New Fig
+- Make a presentation version of the figure that shows the effect of different levels of AR(1) on heatwaves and cold spells.
+- Replot with only the heatwave panels side to side.
+
+# Conceptual wrap-up figure
+- Make this as a series of hypothetical time series plots.
+- There will be two rows: top one for "quiet" AL, bottom for "loud" Aleutian Low.
+- On the left-hand side there will be time series plots for SLP anomalies in each state. "Quiet" = low SD, "Loud" = high SD. Both are white noise.
+- Each AL time series should have two arrows angling out to it, one to a MLD time series (top) and the other to a SST time series (bottom). For the "Quiet" case, these should be white-shifted (SST with a trend, MLD no trend); for the "Loud" case, these should be red-shifted (same trend conditions.)
+
+# Revise 
+- Change left-hand labels to "Quiet Aleutian Low" and "Loud Aleutian Low"; make these on 2-3 lines so as not to spread out.
+- Give the SLP time series many more time steps to make the white noise characteristic more obvious.
+- Keep MLD and SST time series as-is, but change from red and blue line colors to avoid confusion with EBS/GOA color scheme.
+- Make everything black background with light-colored fonts and shapes.
+- Add quotes around "Quiet" and "Loud".
+- Put "Red-shifted" and "White-shifted" where "Mixed-layer depth" currently is (but don't use quotes on these labels).
+- Put MLD and SST labels inside plots or on y-axes (latter may be best.)
+- Make all the SST/MLD time series light blue.
+- Make sure the simulated SST / MLD time series for the "Quiet" state are using negative AR(1) values in their simulation, so that the chance of a multi-year extreme is very low.
+- Change the SLP plot labels to just "SLP", without "Aleutian Low".
+
+# Revise
+- Make the presentation map version of the SST AR(1) regression map exactly the same size and layout as the presentation version of the SLP EOF1 map so that they can be overlaid and one can fade over the other.
+
+# Global AR(1) SST comparison  
+- How big a download is required for a global comparison of SST AR(1), 60S - 60N, over the same time scales as used for the GOA and EBS, and the same data set?
+- Add this download (all months) to downloads.R and run it.
+
+# Global comparison
+- First step fit the AR(1) rolling window calculation to all cells. In the southern hemisphere, use months corresponding to austral winter (same number of months as Nov-Mar).
+- Plot a global map of the range between the average of the ten highest and average of the ten lowest AR(1) values for each cell.
+
+# Revise
+- Remove the range of values map from the repo.
+- Replot only 20N - 65N. Include a buffer of unplotted data down to 10N and up to 70N to give a border.
+- Make a four-panel figure: mean AR(1), median AR(1), mean of 10 highest windows, mean of ten lowest windows.
+- Use the same blue to red palette used for the SLP EOF plot, with white at the midpoint of the data for each panel.
+
+# MOM6 hindcast
+- Look for the NOAA/CEFI hindcast that used MOM6 coupled to SIS2 sea ice and COBALT biogeochemistry.
+- Determine if the hindcast can replicate the SLP SD - SST AR(1) relationship from observations.
+- Evaluate how large the download would be; if practicable, proceed and process the data to compare with observations.
+
+# Next step
+- Use the hindcast's surface heat-flux and entrainment terms to see what actually sets SST persistence in the model.
+
+# Check for open-source model code 
+- Check to see if an open source version of the model is available that would allow the model to be run experimentally with wind stress (or flux terms) set at the climatology to isolate the effects of a variable Aleutian Low.
+
+# Biological reddening
+- Download commercial salmon catches by management area from ADF&G for 1950-present.
+- Log-transform and fit 15-yr rolling window AR(1) time series to each.
+- I will be using these to test for increased reddening of biological responses.
+
+# Analysis notes
+- Exclude areas north of Bristol Bay.
+- Separate even and odd pink salmon.
+- Plot by species x ecosytem areas - i.e., all GOA sockeye on one panel, with a heavy black line indicating the AR(1) time series when all catches are aggregated across the ecosystem.
+- Lag catches so they reflect year at mean ocean entry for each species.
+- Confirm catches are linearly detrended before analysis.
+- For GOA, use only odd/even pink, sockeye, chum, coho.
+- For EBS, use only sockeye.
+- AK Peninsula should aggregate with EBS. 
+
+# Check
+- Why do the time series not end in 2025 or 2026? Check that this does not reflect an error in the processing.
+- Plot each detrended log-transformed catch time series (not AR[1]) in the same panel groupings as the AR(1) time series.
+- Calculate AR(1) time series without first detrending, from the perspective that stakeholder experience reflects non-detrended outcomes.
+
+# MOM6 regression
+- Use MOM6 to plot the regressions of SST AR(1) on AL SD and MLD anomalies on AL SD that were plotted earlier in the project with observations.
+- Use the same data handling practices as for observations.
+- Use the full northeast Pacific spatial domain for MOM6.
+
+# Correction and side-by-side comparison
+- The MLD plot should use AL anomalies, not SD, as the independent variable.
+- Make a four-panel plot showing the observations in the left-hand column and MOM6 in the right-hand.
+- Use the full spatial domain plotted earlier for observations, but otherwise make the temporal domain and data handling identical between the obs and model. 
+
+# Revision
+- Plot the model results for only the spatial domain that observations are plotted over.
+- Add a third row for the regression of MLD AR(1) on AL SD, 15 year rolling windows, same time domain and data handling for observations and MOM6. 
+- Label each row with the regression that is being plotted.
+- Label each column with the information source (Observations or MOM6).
+
+# Reconsideration
+- This last plot leads me to think the MLD AR(1) relationship may be surious and a dead end in terms of physical understanding.
+- Try one more diagnostic before moving on:
+    - Fit cellwise linear regressions to the trend in SST AR(1) values and MLD AR(1) values over the 15-year windows shared by observations and MOM6.
+    - Make a four-panel plot: SST AR(1) and MLD AR(1) as rows, observations and MOM6 as the columns.
+    - Again use green lines to identify any areas significant with serial dependence and FDR accounted for.
+
+# Reddening of AL   
+- I am trying to understand the potential of month-scale increasing autocorrelation in AL anomalies as a potential driver of winter-to-winter SST AR(1).
+- Begin by illustrating the trend.
+    - Plot month-scale AR(1) values of AL SLP anomalies for the entire observed period used in this paper.
+    - Plot three seasonal periods: winter only, spring-summer only, and annual.
+    - Begin with 15-year rolling windows, as used elsewhere in the analysis. 
+    - Be sure that these plots are for month-scale autocorrelation and exclude interannual time scale - e.g., by calculating AR(1) within individual winters and averaging across every winter in a rolling window.
+    - Evaluate whether the changes in month-scale autocorrelation are best observed at the established 15-year window, or another time scale.
+    - Also at a minimum plot the unsmoothed time series - e.g., within-winter AR(1) separately for each winter in the observed time series.
+
+# Fix
+- Month-to-month AL AR(1) trends identified earlier are an artifact of the year-to-year persistence.
+- Fix this in NonMLD_tests1_2_correlations_1993_2025.png 
+
+# Summarize non-MLD mechanism variability
+- This is for further analysis of the time series in NonMLD_test2_longer_record_1979_2025.png 
+- Confirm that this analysis (and NonMLD_test2_longer_record_1979_2025.png) includes the full 1950 - present observation period.
+- Fit a DFA model to the time series for each system.
+    - Consider 1- and 2-trend models.
+    - Exclude AL and SST time series, since the motivation is to find the link between these two.
+    - Exclude ice from the GOA.
+    - Plot the loadings and latent trend for each region.
+    - Calculate correlations between AL SD and SST AR(1) for each.
+
+# Test for non-stationarity
+- Evaluate whether there is evidence of nonstationarity in the relationships among time series in the non-MLD DFA. 
+- Use rolling correlations between individual time series and the DFA latent trends in each system.
+- Also us DFAs fit to subsets of the data (eras) based on the results of the rolling correlation analysis to evaluate changes in multivariate variability in the systems.
+- This is specifically a test for changing relationships among climate processes with climate change.
+
+# Evaluate latent trends as a link between AL SD and SST AR(1)
+- Fit a multiple regression to DFA trend 1/2 (covariates) to SST AR(1) (response variable) for the GOA. Use the full time series.
+- Fit DFA 1/2 for 2000-2026 for the EBS in a similar regression (i.e., only consider that time period).
+- Use a randomization approach to evaluate significance.
+- Evaluate whether 11-year windows are an improvement in terms of retaining the same patterns as 15-year windows while providing more degrees of freedom.
+- Give reasoning and provide the results for hte best window length.
+
+# Side question - El Nino and model pH
+- Query summertime bottom water pH from the MOM6 NEP model.
+- Identify past El Nino events that are covered by the model time domain.
+- Use bottom water pH anomalies from these past events to make inferences about the possible effects of the currently-developing El Nino event.
+
+# Reset - AL SD link to SST AR(1)
+- The proposed linkages so far between greater (lesser) Aleutian Low variability and red-shifted (white-shifted) SST variability in the EBS and GOA appear unconvincing.
+- I have added four references to the Docs folder: Newman et al. 2023 and Deser et al. 2003, 2004, and 2010.
+- Use the atmosphere-ocean interactions described in these four papers to provide a list of three of the most plausible hypotheses for physical mechanisms underlying the observed AL SD -> SST AR(1) correlations. 
+- Consider the work performed so far using both observations and the MOM6 model when evaluating the most plausible hypotheses.
+- Also consider the possibility of nonstationarity in the physical processes driving the recent period of red-shifted SST variability in the two systems.
+- Give precedence to mechanism that might drive shared patterns in reddening between the GOA and EBS (i.e., do not invoke independent explanations for the two systems at this point).
+- Also give precedence to processes that can explain the basin-scale trends in SST AR(1) in Obs_vs_MOM6_AR1_trends.png - i.e., the increasing trend along the west coast of North America and in the Central North Pacific near 180 degrees longitude.
+- Feel free to include processes analyzed so far (e.g., winter MLD dynamics), AND/OR processes that have not been considered to date.
+- Provide a description of the three hypotheses and the underlying physics.
+- Also provide a description of how the underlying physics is supported by the four papers, and how the analysis of data so far either supports or does not support the hypothesis.
+- Finally, describe a plan to test each hypothesis. Note to what degree the hypotheses are mutually exclusive or not.
+
+# Follow-up: H1 literature search
+- Find recent papers that either support or refute the idea of more persistent tropical forcing aligning with the 2010s - 2020s peak in SST reddening. 
+- Summarize the relevant findings of each in an "H1 broader literature search" section in the PDF (immediately following the current H1 writeup).
+- Add the new citations to the existing references section.
+
+- # Follow-up tests
+- Run the proposed new approach to detrending SST data within windows before calculating AR(1) values, and separately after removing the forced-SST estimate.
+    - Confirm that the time series of 15-year AR(1) for each system remains the same when data are detrended this way.
+    - Confirm that the trends in cellwise AR(1) values in observations and MOM6 remain the same.
+    - Explain what was done in detail, and also summarize the results in terms of the AR(1) trends that I am investigating.
+- Run the proposed LIM test.
+    - Fit a Pacific LIM to SST, remove the tropical coupling, and recompute the rolling AR(1) time series for the EBS and GOA.
+    - Evaluate the resulting change in AR(1) time series in terms of evidence that tropical coupling does or does not explain the AR(1) pattern.
+    - For now, wait on the step of adding SSH to the LIM.
+    - Again, explain what was done in detail, and summarize the results.
+
+# Next step
+- Add SSH to the LIM.
+
+# Clouds and aerosols 
+- For consideration of tests for H2, what are the implications of Klavans et al. 2025?
+- Are there implications for my choice of a suitable data source for North Pacific clouds?
+- Do aerosols need to be explicitly considered in tests of H2?
+- If so, what is a suitable data source?

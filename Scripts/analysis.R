@@ -187,6 +187,9 @@ mapWorld.clean <- map_data("world2")
 # through it. `fill.scale` replaces the default diverging scale.
 # `grat.size` and `line.scale` enlarge the lat/lon labels and every stroke
 # for maps drawn bigger than a journal panel (the slides of Section 27).
+# `study.areas = FALSE` leaves out the EBS/GOA polygons and their labels.
+# `pad` (left, right, bottom, top, in projected units) is the room around the
+# domain for lat/lon labels; a domain reaching far north needs more on top.
 ps_regression_map <- function(grid, fill.name, col.lim,
                               lon.rng = c(160, 250), lat.rng = c(20, 66),
                               lon0 = 205, cell.half = 0.25, q.level = 0.05,
@@ -194,6 +197,8 @@ ps_regression_map <- function(grid, fill.name, col.lim,
                               label.size = 7 / .pt,     # EBS/GOA/AL Index labels
                               grat.size  = 7 / .pt,     # lat/lon labels
                               line.scale = 1,           # multiplies every stroke
+                              study.areas = TRUE,
+                              pad = c(0.13, 0.03, 0.10, 0.02),
                               land.fill = "grey85",
                               fill.scale = NULL) {
   # Cells are drawn 20% oversize so neighbours overlap: exactly abutting
@@ -234,13 +239,14 @@ ps_regression_map <- function(grid, fill.name, col.lim,
     cbind(ps_project(217.0, 58.5, lon0), lab = "GOA"),
     cbind(ps_project(190.5, 63.5, lon0), lab = "EBS"),
     cbind(ps_project(198.0, 46.8, lon0), lab = "AL Index"))
+  if (!study.areas) area.lab <- filter(area.lab, lab == "AL Index")
   al.box <- ps_path(al.box.df$x, al.box.df$y, lon0, n = 400)
   domain <- ps_path(lon.rng[c(1, 2, 2, 1, 1)], lat.rng[c(1, 1, 2, 2, 1)],
                     lon0, n = 800)
   grat   <- ps_graticule(lon.rng, lat.rng, lon.by = 20, lat.by = 10, lon0 = lon0)
 
-  xlim <- range(domain$x) + c(-0.13, 0.03)   # room for lat labels
-  ylim <- range(domain$y) + c(-0.10, 0.02)   # room for lon labels
+  xlim <- range(domain$x) + c(-pad[1], pad[2])   # room for lat labels
+  ylim <- range(domain$y) + c(-pad[3], pad[4])   # room for lon labels
 
   ggplot() +
     geom_polygon(data = cells, aes(x = x, y = y, group = id, fill = value)) +
@@ -253,8 +259,9 @@ ps_regression_map <- function(grid, fill.name, col.lim,
               colour = "grey45", linewidth = 0.15 * line.scale, linetype = "dotted") +
     geom_path(data = al.box, aes(x = x, y = y),
               colour = "black", linewidth = 0.25 * line.scale, linetype = "dashed") +
-    geom_path(data = areas, aes(x = x, y = y, group = area),
-              colour = "black", linewidth = 0.4 * line.scale) +
+    { if (study.areas)
+        geom_path(data = areas, aes(x = x, y = y, group = area),
+                  colour = "black", linewidth = 0.4 * line.scale) } +
     geom_path(data = domain, aes(x = x, y = y),
               colour = "black", linewidth = 0.4 * line.scale) +
     geom_text(data = grat$labels, aes(x = x, y = y, label = lab),
@@ -361,6 +368,39 @@ detrend_lin <- function(x) {
   i <- seq_along(x); ok <- !is.na(x); out <- rep(NA_real_, length(x))
   out[ok] <- residuals(lm(x[ok] ~ i[ok]))
   out
+}
+
+# --- Vectorized cell-by-cell helpers (Sections 28 and 32) -----------------
+# Lag-1 autocorrelation of every row of a cells x years matrix, in
+# right-aligned windows: acf()'s estimate (window mean removed, lag
+# products over the window's sum of squares), vectorized across rows.
+# Constant windows give NaN.
+roll_ar1_rows <- function(m, width = 15) {
+  nw  <- ncol(m) - width + 1
+  out <- matrix(NA_real_, nrow(m), nw)
+  for (j in seq_len(nw)) {
+    w <- m[, j:(j + width - 1), drop = FALSE]
+    w <- w - rowMeans(w)
+    out[, j] <- rowSums(w[, -width, drop = FALSE] * w[, -1, drop = FALSE]) /
+                rowSums(w^2)
+  }
+  out
+}
+
+# Linear detrend of every row (NA rows stay NA)
+detrend_rows <- function(m) {
+  X <- cbind(1, seq_len(ncol(m)))
+  m - m %*% X %*% solve(crossprod(X)) %*% t(X)
+}
+
+# Months x winters averaging matrix: column k averages winter k's months
+winter_matrix <- function(dates, months, year.of) {
+  mo <- as.integer(format(dates, "%m")); yr <- as.integer(format(dates, "%Y"))
+  wy <- ifelse(mo %in% months, year.of(yr, mo), NA)
+  yrs <- as.integer(names(which(table(wy) == length(months))))   # complete winters
+  A <- sapply(yrs, function(y) (wy %in% y) / length(months))
+  colnames(A) <- yrs
+  A
 }
 
 # Right-aligned rolling lag-1 autocorrelation, matching Section 3's
@@ -5568,7 +5608,8 @@ theme_talk <- function(base_size = 18) {
 # annotation text scaled from the manuscript's 7 pt to 16 pt, darker bands,
 # no panel tag and the slide theme. Layers are changed in place, so pass a
 # panel built for the slide, never one a manuscript figure still uses.
-talkify <- function(p, line.k = 2.5, text.k = 16 / 7, alpha.k = 1.7) {
+talkify <- function(p, line.k = 2.5, text.k = 16 / 7, alpha.k = 1.7,
+                    base_size = 18) {
   for (l in p$layers) {
     ap <- l$aes_params
     if (inherits(l$geom, "GeomText")) {
@@ -5579,12 +5620,12 @@ talkify <- function(p, line.k = 2.5, text.k = 16 / 7, alpha.k = 1.7) {
     }
     l$aes_params <- ap
   }
-  p + labs(tag = NULL) + theme_talk()
+  p + labs(tag = NULL) + theme_talk(base_size)
 }
 
-talk_save <- function(p, name, width = talk.w, height = talk.h) {
+talk_save <- function(p, name, width = talk.w, height = talk.h, bg = "white") {
   f <- file.path(talk.dir, paste0(name, ".png"))
-  ggsave(f, plot = p, width = width, height = height, dpi = 300, bg = "white")
+  ggsave(f, plot = p, width = width, height = height, dpi = 300, bg = bg)
   message(sprintf("Saved: %s (%.2f x %.2f in)", f, width, height))
 }
 
@@ -5593,20 +5634,24 @@ talk_save <- function(p, name, width = talk.w, height = talk.h) {
 # right so the map takes the full height. The figure width is solved from
 # the map's fixed aspect and the measured width of everything else (labels,
 # colour bar), so the saved figure has no slack beside the map.
-talk_map <- function(grid, fill.name, col.lim, ...) {
+# `legend.side = "bottom"` lays the colour bar flat under the map instead,
+# its title to the left
+talk_map <- function(grid, fill.name, col.lim, ..., legend.side = "right") {
+  bottom <- legend.side == "bottom"
   ps_regression_map(grid, fill.name = fill.name, col.lim = col.lim,
                     label.size = 14 / .pt, grat.size = 15 / .pt,
                     line.scale = 2.4, ...) +
     guides(fill = guide_colourbar(theme = theme(
-      legend.title.position = "top",
-      legend.key.width      = unit(6, "mm"),
-      legend.key.height     = unit(90, "mm"),
+      legend.title.position = if (bottom) "left" else "top",
+      legend.key.width      = unit(if (bottom) 90 else 6, "mm"),
+      legend.key.height     = unit(if (bottom) 6 else 90, "mm"),
       legend.frame          = element_rect(colour = "black", linewidth = 0.5),
       legend.ticks          = element_line(colour = "black", linewidth = 0.5),
       legend.ticks.length   = unit(1.5, "mm")))) +
-    theme(legend.position  = "right",
-          legend.direction = "vertical",
-          legend.title     = element_text(size = 16),
+    theme(legend.position  = legend.side,
+          legend.direction = if (bottom) "horizontal" else "vertical",
+          legend.title     = element_text(size = 16, vjust = if (bottom) 0.75,
+                                          hjust = if (bottom) 1),
           legend.text      = element_text(size = 16),
           legend.box.spacing = unit(4, "mm"),
           plot.margin      = margin(2, 2, 2, 2, "mm"))
@@ -5632,8 +5677,8 @@ save_talk_map(talk_map(fig1.eof, "SLP EOF1\nloading", max(abs(fig1.eof$beta)),
                          name = "SLP EOF1\nloading")),
               "Fig1_study_site_map")
 
-save_talk_map(talk_map(sst.ar1.reg.grid, "β (AR(1)\nper SD)", col.lim.sst),
-              "Fig4_1_SST_AR1_regression_map")
+# Fig4_1_SST_AR1_regression_map is saved with the SLP EOF1 map at the end of
+# this section, on whose exact layout it is built so the two can be faded
 
 save_talk_map(talk_map(mld.reg.grid, "β\n(m / hPa)", col.lim.mld),
               "Fig5_1_MLD_regression_map")
@@ -5651,14 +5696,54 @@ talk_region_pair <- function(panel_fn, ..., stack = FALSE) {
     (p.goa | p.ebs) + plot_layout(axis_titles = "collect")
 }
 
-# Stacked, the SST slide is taller and narrower than the others; 6.5 in
-# still fits a 7.5-in slide under a one-line title
-talk_save(talk_region_pair(ts_panel, x = "Year", y = "Winter SST (°C)",
+# Winter SST with a GAM trend line over each region's series, for
+# illustration only: no band and no test. REML reduces both smooths to
+# straight lines (edf 1), so the trend is linear.
+ts_gam_panel <- function(reg, tag)
+  ts_panel(reg, tag) +
+    geom_smooth(method = "gam", formula = y ~ s(x),
+                method.args = list(method = "REML"), se = FALSE,
+                colour = "black", linewidth = 0.5) +
+    talk.decades
+
+# Year ticks every 10 years on the stacked SST slides
+talk.decades <- scale_x_continuous(breaks = seq(1950, 2020, by = 10))
+
+# Residuals from those trend lines, from the same REML GAM per region. With
+# edf 1 they are the linearly detrended series (detrend_lin) that Fig. 2's
+# rolling AR(1) is computed from, so this slide sits between the two.
+talk.sst.resid <- fig2.ts %>%
+  group_by(region) %>%
+  mutate(resid = as.numeric(residuals(mgcv::gam(sst ~ s(year), method = "REML",
+                                                data = pick(year, sst))))) %>%
+  ungroup()
+message(sprintf("Fig2_2 residuals vs linear detrending: max |diff| = %.1e",
+                max(abs(talk.sst.resid$resid -
+                        ave(talk.sst.resid$sst, talk.sst.resid$region,
+                            FUN = detrend_lin)))))
+
+resid_panel <- function(reg, tag)
+  ggplot(filter(talk.sst.resid, region == reg), aes(x = year, y = resid)) +
+    fig2.zero() +
+    geom_line(linewidth = 0.4, colour = area.colors[[reg]]) +
+    geom_point(size = 0.5, colour = area.colors[[reg]]) +
+    talk.decades +
+    labs(x = NULL, y = "SST residual (°C)", tag = tag) +
+    theme_grl()
+
+# Stacked, the SST slides are taller and narrower than the others; 6.5 in
+# still fits a 7.5-in slide under a one-line title. The SST slide is a
+# further 15% narrower than the residual slide (7.65 vs 9 in), per request.
+talk_save(talk_region_pair(ts_gam_panel, x = "Year", y = "Winter SST (°C)",
                            stack = TRUE),
-          "Fig2_1_winter_SST", width = 9, height = 6.5)
+          "Fig2_1_winter_SST", width = 9 * 0.85, height = 6.5)
+talk_save(talk_region_pair(resid_panel, x = "Year",
+                           y = "Winter SST residual (°C)", stack = TRUE),
+          "Fig2_2_SST_residuals", width = 9, height = 6.5)
+# The AR(1) slide is full slide width (13.33 in), with decadal year ticks
 talk_save(talk_region_pair(ar1_panel, x = "Year (end of 15-yr window)",
-                           y = "Winter SST AR(1), 15-yr window"),
-          "Fig2_2_SST_AR1")
+                           y = "Winter SST AR(1), 15-yr window") & talk.decades,
+          "Fig2_3_SST_AR1", width = 13.33)
 
 # --- Fig. 3 context: map of the boreal LMEs ---------------------------------
 # The LMEs of the Section 22 DFA, outlined on the polar stereographic
@@ -6048,3 +6133,5936 @@ p.talk.ak.dis <- ggplot() +
 
 talk_save(p.talk.ak.dis, "AK_fishery_disasters_map",
           width = talk_map_width(p.talk.ak.dis))
+
+# --- Concept: white vs red noise ---------------------------------------------
+# The white- vs red-noise example of Scripts/run.AR1.simulations.R
+# (Figures/white.v.red.png): AR(1) of 0 and 0.9, innovation SD 0.5 and a
+# trend of 0.011 per step, first 100 steps of that script's GOA pair. The
+# series are regenerated with its seed and draw order, so they are the same.
+# One change: the red series' AR(1) component is scaled by sqrt(1 - 0.9^2),
+# giving both series the same marginal SD (0.5), as the Findings summary
+# caption describes. With equal innovation SDs, as in the original, red noise
+# is 2.3x as variable, which shows a variance change alongside persistence.
+set.seed(999)
+noise.ar  <- c(0.0001, 0.9, 0.0001, 0.9)      # the script's EBS, then GOA, pairs
+noise.sim <- bind_rows(lapply(seq_along(noise.ar), function(i) {
+  e <- as.vector(arima.sim(model = list(ar = noise.ar[i]), n = 10000, sd = 0.5))
+  data.frame(run = i, ar = noise.ar[i], time = 1:10000,
+             temperature = 0.011 * (1:10000) + e * sqrt(1 - noise.ar[i]^2))
+})) %>%
+  filter(run %in% 3:4, time <= 100)
+
+# One y range for both panels, so their spread compares directly; the trend
+# line is for illustration, as on the SST slide
+noise_panel <- function(phi, title, col)
+  ggplot(filter(noise.sim, ar == phi), aes(x = time, y = temperature)) +
+    geom_line(colour = col, linewidth = 0.45) +
+    geom_smooth(method = "lm", formula = y ~ x, se = FALSE,
+                colour = "black", linewidth = 0.5) +
+    coord_cartesian(ylim = range(noise.sim$temperature)) +
+    labs(title = title, x = "Time", y = "Temperature (°C)") +
+    theme_grl()
+
+# Full slide width (13.33 in) and text 4 pt larger than the other slides,
+# per request: 20-pt tick labels, 22-pt axis titles, 24-pt panel titles
+talk_save((talkify(noise_panel(0.0001, "White noise: AR(1) = 0", "darkslateblue"),
+                   base_size = 22) |
+             talkify(noise_panel(0.9, "Red noise: AR(1) = 0.9", "brown3"),
+                     base_size = 22)) +
+            plot_layout(axis_titles = "collect"),
+          "Fig0_white_vs_red_noise", width = 13.33)
+
+# --- Context: Bering Sea borealization ----------------------------------------
+# Data/borealization_temporal_trend.rds: an annual borealization index,
+# 1958-2025, as the median (Med) and 95% interval (lwr, upr) for three
+# groups: BS (Bering Sea), EBS (eastern) and NBS (northern Bering Sea). Top
+# row: the index; bottom row: its 15-yr right-aligned rolling AR(1) on the
+# linearly detrended median, the Fig. 2 method. EBS keeps its study-system
+# colour, the other two are neutral. The rows share each column's year axis.
+boreal <- readRDS("./Data/borealization_temporal_trend.rds") %>%
+  ungroup() %>%
+  mutate(across(c(lwr, upr, Med), as.numeric)) %>%
+  arrange(Group2, Year) %>%
+  group_by(Group2) %>%
+  mutate(ar1 = roll_ar1_right(detrend_lin(Med))) %>%
+  ungroup()
+stopifnot(all(table(boreal$Group2) == diff(range(boreal$Year)) + 1))  # no gaps
+
+boreal.groups <- c(BS = "Bering Sea", EBS = "Eastern Bering Sea",
+                   NBS = "Northern Bering Sea")
+boreal.cols   <- c(BS = "grey25", EBS = area.colors[["EBS"]], NBS = "grey25")
+boreal.x      <- scale_x_continuous(limits = range(boreal$Year),
+                                    breaks = seq(1960, 2020, by = 20))
+
+boreal_index_panel <- function(g)
+  ggplot(filter(boreal, Group2 == g), aes(x = Year, y = Med)) +
+    geom_ribbon(aes(ymin = lwr, ymax = upr), fill = boreal.cols[[g]], alpha = 0.15) +
+    geom_line(linewidth = 0.4, colour = boreal.cols[[g]]) +
+    geom_point(size = 0.5, colour = boreal.cols[[g]]) +
+    boreal.x +
+    labs(title = boreal.groups[[g]], x = NULL, y = "Borealization\nindex") +
+    theme_grl()
+
+boreal_ar1_panel <- function(g)
+  ggplot(filter(boreal, Group2 == g, !is.na(ar1)), aes(x = Year, y = ar1)) +
+    fig2.zero() +
+    geom_line(linewidth = 0.4, colour = boreal.cols[[g]]) +
+    geom_point(size = 0.5, colour = boreal.cols[[g]]) +
+    boreal.x +
+    labs(x = "Year", y = "AR(1),\n15-yr window") +
+    theme_grl()
+
+# Row titles are wrapped: on one line each is as long as its row is tall
+p.talk.boreal <- wrap_plots(c(lapply(names(boreal.groups), function(g) talkify(boreal_index_panel(g))),
+                              lapply(names(boreal.groups), function(g) talkify(boreal_ar1_panel(g)))),
+                            nrow = 2) +
+  plot_layout(axis_titles = "collect", axes = "collect_x")
+talk_save(p.talk.boreal, "Borealization_index_AR1")
+
+# --- Context: SLP EOF1 map ------------------------------------------------------
+# Section 4's SLP EOF1 loadings with the AL Index box but not the study
+# polygons, on the domain and projection of the other maps (160-250E,
+# 20-66N, lon0 = 205): the Fig. 1 slide without EBS/GOA. The field is
+# thinned to 0.5 deg and coloured as in Fig. 1, with land unfilled.
+slp.eof.map <- eof.df.slp %>%
+  filter(lon >= 160, lon <= 250, lat >= 20, lat <= 66,
+         lon %% 0.5 == 0, lat %% 0.5 == 0) %>%
+  rename(beta = EOF1)
+p.talk.eof <- talk_map(slp.eof.map, "SLP EOF1 loading", max(abs(slp.eof.map$beta)),
+                       study.areas = FALSE, land.fill = NA, legend.side = "bottom",
+                       fill.scale = scale_fill_distiller(
+                         palette = "RdBu", direction = -1,
+                         name = "SLP EOF1 loading"))
+save_talk_map(p.talk.eof, "SLP_EOF1_map")
+
+# The SST AR(1) regression map (Fig. 4a) on exactly this layout, so the two
+# overlay for a fade: same size, map and colour bar position. The legend's
+# columns are copied from the EOF map: its title is narrower and the legend
+# is centred, so the bar would otherwise shift (titles are right-aligned,
+# so the narrower one still sits against its bar). Both grobs are built
+# inside ggsave(), on its device, like the Fig. 4/5 fade frames.
+match_legend <- function(g, ref) {
+  box <- function(x) which(x$layout$name == "guide-box-bottom")
+  stopifnot(length(box(g)) == 1, identical(g$widths, ref$widths))
+  gb <- g$grobs[[box(g)]]; rb <- ref$grobs[[box(ref)]]
+  gl <- which(gb$layout$name == "guides"); rl <- which(rb$layout$name == "guides")
+  gb$widths <- rb$widths
+  gb$grobs[[gl]]$widths <- rb$grobs[[rl]]$widths
+  g$grobs[[box(g)]] <- gb
+  g
+}
+p.talk.sst.map <- talk_map(sst.ar1.reg.grid, "β (AR(1) per SD)", col.lim.sst,
+                           legend.side = "bottom")
+talk_save(match_legend(ggplotGrob(p.talk.sst.map), ggplotGrob(p.talk.eof)),
+          "Fig4_1_SST_AR1_regression_map", width = talk_map_width(p.talk.eof))
+
+# --- Fig. 4 alternative: the Section 5 layout ---------------------------------
+# Fig. 4b-c in the layout first drawn in Section 5
+# (Figures/AL_SD_SST_AR1_15yr_dual_axis.png): GOA over EBS, each on its own
+# AR(1) axis, AL SLP SD dashed on the right axis, and the
+# modified Chelton statistics in the corner. Data and statistics are the
+# complete-winter series of manuscript Fig. 4, so the numbers match it.
+# `ar1 = FALSE` draws the AR(1) series, its axis text, ticks and title, and
+# the Chelton text in transparent ink: nothing moves, so this frame and the
+# full one line up exactly, for fading the AR(1) series in on a slide.
+# `var = "MLD"` puts Fig. 5's MLD AR(1) (1973-2026) on the same axes: each
+# panel's AR(1) axis is always the SST AR(1) range, which holds the MLD
+# series too, so AL SD, gridlines and tick labels sit exactly where they do
+# in the SST frames.
+# `stats.top = TRUE` moves the Chelton text to the top-right corner.
+talk_dual_stack_panel <- function(reg, chel, ar1 = TRUE, var = "SST",
+                                  stats.top = FALSE) {
+  rng <- range(fig4.dat[[paste0(reg, ".ar1")]])
+  k   <- diff(rng) / diff(fig4.al.sd.range)          # AL SD onto this AR(1) axis
+  b   <- rng[1] - k * fig4.al.sd.range[1]
+  a.dat  <- if (var == "SST") fig4.dat else fig5.dat
+  series <- if (var == "SST") fig4.series else fig5.series
+  stopifnot(all(range(a.dat[[paste0(reg, ".ar1")]]) >= rng[1] &
+                range(a.dat[[paste0(reg, ".ar1")]]) <= rng[2]))
+  ink <- function(col) if (ar1) col else "transparent"
+  # All three series in every panel's scales, so the two legends collect
+  cols   <- setNames(c(ink(area.colors[["GOA"]]), ink(area.colors[["EBS"]]), "grey30"),
+                     series)
+  ltys   <- setNames(c("solid", "solid", "dashed"), series)
+  shapes <- setNames(c(16, 16, 1), series)
+  d <- bind_rows(
+    data.frame(year = a.dat$year, y = a.dat[[paste0(reg, ".ar1")]],
+               series = series[[reg]]),
+    data.frame(year = fig4.dat$year, y = k * fig4.dat$AL.sd + b,   # 1965-2026
+               series = series[["AL"]]))
+  lbl <- sprintf("r = %.2f, N* = %.1f\nt = %.2f, p = %.3f",
+                 chel$r.obs, chel$n.eff, chel$t.obs, chel$pval)
+  p <- ggplot(d, aes(x = year, y = y, colour = series, linetype = series,
+                     shape = series)) +
+    geom_line(linewidth = 0.4, show.legend = TRUE) +
+    geom_point(size = 0.8, show.legend = TRUE) +
+    annotate("text", x = Inf, y = if (stats.top) Inf else -Inf, label = lbl,
+             hjust = 1.04, vjust = if (stats.top) 1.3 else -0.3,
+             size = 7 / .pt, lineheight = 1, colour = ink("black")) +
+    scale_colour_manual(values = cols, limits = unname(series), name = NULL) +
+    scale_linetype_manual(values = ltys, limits = unname(series), name = NULL) +
+    scale_shape_manual(values = shapes, limits = unname(series), name = NULL) +
+    scale_y_continuous(name = paste(var, "AR(1)"),
+                       sec.axis = sec_axis(~ (. - b) / k, name = "AL SLP SD\n(z-scored)")) +
+    talk.decades +
+    labs(title = talk.regions[[reg]], x = "Year") +
+    theme_grl()
+  # Axis text and titles in black, as on the other slides
+  talkify(p) +
+    if (!ar1) theme(axis.text.y.left  = element_text(colour = "transparent"),
+                    axis.title.y.left = element_text(colour = "transparent"),
+                    axis.ticks.y.left = element_line(colour = "transparent"))
+}
+
+# Draws text grobs whose label is in `labs` in transparent ink, anywhere in
+# a gtable: used for legend labels, which a theme cannot colour one by one
+hide_text_grobs <- function(g, labs) {
+  if (inherits(g, "text") && any(g$label %in% labs)) {
+    if (is.null(g$gp)) g$gp <- grid::gpar()
+    g$gp$col <- "transparent"
+  }
+  if (inherits(g, "gtable")) {
+    g$grobs <- lapply(g$grobs, hide_text_grobs, labs)
+  } else if (inherits(g, "gTree")) {
+    for (n in names(g$children)) g$children[[n]] <- hide_text_grobs(g$children[[n]], labs)
+  }
+  g
+}
+
+talk_fig4_stack <- function(ar1, var = "SST") {
+  chel <- if (var == "SST") list(fig4.chel.goa, fig4.chel.ebs) else
+                            list(fig5.chel.goa, fig5.chel.ebs)
+  # In the MLD frame the EBS series dips under the bottom-right corner
+  patchworkGrob(
+    (talk_dual_stack_panel("GOA", chel[[1]], ar1, var) /
+       talk_dual_stack_panel("EBS", chel[[2]], ar1, var, stats.top = var == "MLD")) +
+      plot_layout(guides = "collect", axes = "collect_x", axis_titles = "collect_x") &
+      talk.collect)
+}
+
+# Give frame `g` the layout of frame `ref`: the figure's rows and columns and
+# the legend's columns. "MLD" labels are a little wider than "SST" ones, and
+# the legend is centred, so without this the AL SLP SD entry would shift.
+match_frame <- function(g, ref) {
+  stopifnot(identical(dim(g), dim(ref)), identical(g$layout$name, ref$layout$name))
+  g$widths <- ref$widths; g$heights <- ref$heights
+  box <- function(x) which(x$layout$name == "guide-box")
+  gb <- g$grobs[[box(g)]]; rb <- ref$grobs[[box(ref)]]
+  gl <- which(gb$layout$name == "guides"); rl <- which(rb$layout$name == "guides")
+  gb$widths <- rb$widths
+  gb$grobs[[gl]]$widths <- rb$grobs[[rl]]$widths
+  g$grobs[[box(g)]] <- gb
+  g
+}
+
+# All frames go through patchworkGrob(), so they are rendered identically.
+# Build: the AL-only frame, then the SST or the MLD frame faded in over it.
+# patchworkGrob() measures the layout on whichever device is open, so every
+# frame is built inside ggsave() (talk_save's `plot` is evaluated lazily, once
+# its PNG device is open), never beforehand: a function, not a stored grob.
+talk_al_only <- function()
+  hide_text_grobs(talk_fig4_stack(FALSE), fig4.series[c("GOA", "EBS")])
+talk_save(talk_fig4_stack(TRUE), "Fig4_3_SST_AR1_AL_SD_stacked", width = 9, height = 6.5)
+talk_save(talk_al_only(), "Fig4_3_SST_AR1_AL_SD_stacked_AL_only", width = 9, height = 6.5)
+talk_save(match_frame(talk_fig4_stack(TRUE, "MLD"), talk_al_only()),
+          "Fig5_3_MLD_AR1_AL_SD_stacked", width = 9, height = 6.5)
+
+# --- Concept: the hypothesis, as a picture -------------------------------------
+# Variable vs steady Aleutian Low (rows); columns: the AL, ocean memory in the
+# mixed layer, and SST. Schematic: simulated series, no data, no statistics.
+# Arrows show what is known. Mixed layer -> SST is solid: established physics
+# (Hasselmann 1976; Frankignoul & Hasselmann 1977; re-emergence, Alexander &
+# Deser 1995). AL -> mixed layer is dashed with a "?": the link is observed
+# (AL SD vs MLD and SST AR(1)) but has no mechanism, and in a linear ocean
+# forcing amplitude alone does not change AR(1). The lows vary in strength in
+# no particular order: the AL got louder, not redder (its own rolling AR(1)
+# is unrelated to AL SD or SST AR(1)). The mixed-layer column draws
+# re-emergence: a winter anomaly stored under the shallow summer layer and
+# re-entrained the next winter (top row), or lost over the summer (bottom).
+# Colour is the temperature anomaly throughout: warm red, cool blue.
+set.seed(2026)
+concept.n.sst <- 50    # years in the SST strip
+concept.warm  <- "#d6604d"; concept.cool <- "#4393c3"   # anomaly colours
+concept_ar1 <- function(n, phi) {
+  x <- as.vector(arima.sim(model = list(ar = phi), n = n))
+  (x - mean(x)) / sd(x)
+}
+concept.rows <- list(
+  # winters: the anomaly each winter's mixed layer holds; memory: e-folding
+  # time (years) of the anomaly stored below the summer mixed layer
+  variable = list(lows = c(0.42, 1.00, 0.62, 0.95, 0.38, 0.80),
+                  winters = c(1, 0.92, 0.85), memory = 4,
+                  sst  = concept_ar1(concept.n.sst, 0.9), label = "Variable"),
+  steady   = list(lows = c(0.66, 0.70, 0.67, 0.71, 0.68, 0.69),
+                  winters = c(1, -0.85, 0.7), memory = 0.08,
+                  sst  = concept_ar1(concept.n.sst, 0.0001), label = "Steady"))
+
+# A block of lows, one per winter, read left to right: three nested isobars
+# each, darker toward the centre, sized by the low's strength
+concept_lows <- function(s) {
+  t   <- seq(0, 2 * pi, length.out = 100)
+  pos <- data.frame(x = rep(1:3, 2), y = rep(c(1.1, 0), each = 3), s = s)
+  rings <- bind_rows(lapply(seq_along(s), function(i)
+    bind_rows(lapply(c(1, 0.67, 0.34), function(f)
+      data.frame(id = paste(i, f), x = pos$x[i] + 0.5 * s[i] * f * cos(t),
+                 y = pos$y[i] + 0.5 * s[i] * f * sin(t))))))
+  ggplot(rings, aes(x = x, y = y, group = id)) +
+    geom_polygon(fill = "#55657a", alpha = 0.28, colour = "#3b4656", linewidth = 0.6) +
+    annotate("text", x = pos$x, y = pos$y, label = "L", colour = "white",
+             fontface = "bold", size = 15 * s / .pt) +
+    coord_equal(xlim = c(0.45, 3.55), ylim = c(-0.55, 1.65), expand = FALSE) +
+    theme_void()
+}
+
+# Re-emergence through three winters (x = 0, 1, 2) and two summers: depth
+# down, temperature anomaly as colour (warm red, cool blue). The mixed layer
+# (above the dark line) deepens each winter and shoals each summer, leaving
+# the winter anomaly stored beneath it, where it decays with e-folding time
+# `memory` until the next winter's mixed layer re-entrains it.
+concept_reemerge <- function(winters, memory) {
+  h.max <- 0.82                                    # winter mixed-layer depth
+  ml_h  <- function(x) 0.16 + (h.max - 0.16) * (cos(2 * pi * x) + 1) / 2
+  g <- expand.grid(x = seq(-0.12, 2.12, by = 0.005), z = seq(0.0025, 0.995, by = 0.005))
+  k <- pmin(pmax(round(g$x), 0), 2)                # the nearest winter
+  w <- (cos(2 * pi * g$x) + 1) / 2                 # 1 in winter, 0 in summer
+  last <- pmin(pmax(floor(g$x), 0), 2)             # the most recent winter
+  stored <- winters[last + 1] * exp(-pmax(g$x - last, 0) / memory)
+  g$t <- ifelse(g$z <= ml_h(g$x), winters[k + 1] * w,
+                ifelse(g$z <= h.max & g$x > 0, stored, NA))
+  ml <- data.frame(x = seq(-0.12, 2.12, by = 0.005))
+  ml$z <- ml_h(ml$x)
+  ggplot(g, aes(x = x, y = -z)) +
+    geom_raster(aes(fill = t)) +
+    geom_line(data = ml, aes(x = x, y = -z), colour = "#1d3f5e", linewidth = 1) +
+    annotate("segment", x = -0.12, xend = 2.12, y = 0, yend = 0,
+             colour = "#1d3f5e", linewidth = 1.2) +
+    scale_fill_gradient2(low = concept.cool, mid = "white", high = concept.warm,
+                         midpoint = 0, limits = c(-1, 1), na.value = "#eef3f8",
+                         guide = "none") +
+    coord_cartesian(xlim = c(-0.12, 2.12), ylim = c(-1, 0.02), expand = FALSE) +
+    theme_void()
+}
+
+# SST anomalies through time, shaded warm above zero and cool below, in the
+# mixed-layer colours, so persistence shows as long runs of one colour
+concept_sst <- function(z) {
+  f <- approx(seq_along(z), z, n = 4000)
+  d <- data.frame(x = f$x, z = f$y)
+  ggplot(d, aes(x = x)) +
+    geom_ribbon(aes(ymin = 0, ymax = pmax(z, 0)), fill = concept.warm) +
+    geom_ribbon(aes(ymin = pmin(z, 0), ymax = 0), fill = concept.cool) +
+    geom_line(aes(y = z), colour = "grey20", linewidth = 0.5) +
+    geom_hline(yintercept = 0, colour = "grey40", linewidth = 0.5) +
+    coord_cartesian(ylim = c(-3, 3)) +
+    theme_void()
+}
+
+# Solid arrow: established physics. Open dashed arrow with a "?": an
+# observed link with no known mechanism.
+concept_arrow <- function(open = FALSE) {
+  ax <- c(0, 0.5, 0.5, 1, 0.5, 0.5, 0)
+  ay <- c(-0.16, -0.16, -0.38, 0, 0.38, 0.16, 0.16)
+  ggplot() +
+    { if (open)
+        annotate("polygon", x = ax, y = ay, fill = "white", colour = "grey40",
+                 linewidth = 1.4, linetype = "32")
+      else annotate("polygon", x = ax, y = ay, fill = "grey60") } +
+    { if (open)
+        annotate("text", x = 0.5, y = 0.78, label = "?", size = 40 / .pt,
+                 fontface = "bold", colour = "grey25") } +
+    coord_fixed(xlim = c(-0.05, 1.05), ylim = c(-1.1, 1.1), expand = FALSE) +
+    theme_void()
+}
+
+# y = 0.68 puts column headers level with the mixed-layer header, whose
+# season icons take the bottom of the cell
+concept_text <- function(txt, size, face = "plain", rot = 0, y = 0.68)
+  wrap_elements(full = grid::textGrob(txt, rot = rot, y = y,
+                                      gp = grid::gpar(fontsize = size, fontface = face)))
+
+# Mixed-layer header with season icons over the strips, in the strips' own
+# x units (-0.12 to 2.12): a snowflake over each winter (x = 0, 1, 2), a sun
+# over each summer (x = 0.5, 1.5). The strip panels share the header's width.
+concept_ml_header <- function() {
+  t  <- seq(0, 2 * pi, length.out = 60)
+  sy <- 0.17; r <- 0.07                    # icon centre height, radius
+  sun <- bind_rows(lapply(c(0.5, 1.5), function(x0) data.frame(
+    x0 = x0, x = x0 + 0.55 * r * cos(t), y = sy + 0.55 * r * sin(t) * 2.4)))
+  ray.a <- seq(0, 2 * pi, length.out = 9)[-9]
+  rays  <- expand.grid(x0 = c(0.5, 1.5), a = ray.a) %>%
+    mutate(x = x0 + 0.8 * r * cos(a), xend = x0 + 1.25 * r * cos(a),
+           y = sy + 0.8 * r * sin(a) * 2.4, yend = sy + 1.25 * r * sin(a) * 2.4)
+  flake <- expand.grid(x0 = c(0, 1, 2), a = seq(0, pi, length.out = 4)[-4]) %>%
+    mutate(x = x0 - 1.2 * r * cos(a), xend = x0 + 1.2 * r * cos(a),
+           y = sy - 1.2 * r * sin(a) * 2.4, yend = sy + 1.2 * r * sin(a) * 2.4)
+  ggplot() +
+    annotate("text", x = 1, y = 0.68, label = "Mixed layer", size = 22 / .pt,
+             fontface = "bold") +
+    geom_polygon(data = sun, aes(x = x, y = y, group = x0), fill = "#e8a33d") +
+    geom_segment(data = rays, aes(x = x, y = y, xend = xend, yend = yend),
+                 colour = "#e8a33d", linewidth = 1, lineend = "round") +
+    geom_segment(data = flake, aes(x = x, y = y, xend = xend, yend = yend),
+                 colour = "#4a7fb0", linewidth = 1.1, lineend = "round") +
+    coord_cartesian(xlim = c(-0.12, 2.12), ylim = c(0, 1), expand = FALSE) +
+    theme_void()
+}
+
+# Row labels with a two-way arrow between them: the system switches between
+# the two states over decades
+concept.side <- ggplot() +
+  annotate("text", x = 0, y = c(0.78, 0.22), label = c("Variable", "Steady"),
+           size = 20 / .pt, fontface = "bold") +
+  annotate("segment", x = 0, xend = 0, y = 0.64, yend = 0.36, linewidth = 1,
+           colour = "grey45", arrow = arrow(ends = "both", length = unit(3, "mm"),
+                                            type = "closed")) +
+  coord_cartesian(xlim = c(-1, 1), ylim = c(0, 1), expand = FALSE) +
+  theme_void()
+
+concept.cells <- list(
+  A = concept_text("Aleutian Low", 22, "bold"),
+  B = concept_ml_header(),
+  C = concept_text("SST", 22, "bold"),
+  S = concept.side)
+for (r in names(concept.rows)) {
+  k  <- if (r == "variable") c("D", "E", "F", "G", "H") else c("I", "J", "K", "L", "M")
+  cr <- concept.rows[[r]]
+  concept.cells[k] <- list(concept_lows(cr$lows), concept_arrow(open = TRUE),
+                           concept_reemerge(cr$winters, cr$memory),
+                           concept_arrow(), concept_sst(cr$sst))
+}
+concept.design <- "
+#A#B#C
+SDEFGH
+SIJKLM
+"
+p.concept <- wrap_plots(concept.cells[c("A", "B", "C", "S", LETTERS[4:13])],
+                        design = concept.design) +
+  plot_layout(widths = c(1.5, 3.2, 0.8, 3.2, 0.8, 3.2), heights = c(0.32, 1, 1)) &
+  theme(plot.margin = margin(4, 4, 4, 4, "mm"))
+talk_save(p.concept, "Concept_AL_MLD_SST")
+
+# --- Extremes: AR(1) and back-to-back heatwaves --------------------------------
+# Section 20's simulation (Figures/AR1_extreme_event_simulation.png): the
+# share of 10,000 simulated winter SST series in which a winter and the one
+# before both lie above +2 SD (heatwave) of the 1950-1979 climatology (the
+# slide leaves out the cold spells), at the lowest and highest observed AR(1),
+# with the same trend and variance otherwise. Colours follow the noise
+# slide: low AR(1) blue, high AR(1) red. The Monte Carlo 95% intervals are
+# left out: at 10,000 runs they are no wider than the lines. Requires
+# Section 20.
+ext.cols <- c(min = "darkslateblue", max = "brown3")
+ext.labs <- c(min = "Lowest observed AR(1)", max = "Highest observed AR(1)")
+
+ext_panel <- function(reg, var, title = NULL, y.title = NULL)
+  sim.out %>%
+    filter(region == reg, !is.na(.data[[var]])) %>%
+    mutate(condition = factor(condition, levels = names(ext.cols))) %>%
+    ggplot(aes(x = year, y = .data[[var]], colour = condition)) +
+    geom_line(linewidth = 0.5) +
+    expand_limits(y = 0) +
+    scale_colour_manual(values = ext.cols, labels = ext.labs, name = NULL) +
+    talk.decades +
+    labs(title = title, x = "Year", y = y.title) +
+    theme_grl()
+
+# Heatwaves only, GOA and EBS side by side, per request. Each panel keeps its
+# own y range (25% vs 60% by 2026); the year title is drawn once.
+p.talk.ext <- (talkify(ext_panel("GOA", "pct.hot", talk.regions[["GOA"]],
+                                 "Back-to-back heatwaves (%)")) |
+                 talkify(ext_panel("EBS", "pct.hot", talk.regions[["EBS"]]))) +
+  plot_layout(guides = "collect", axis_titles = "collect_x") &
+  talk.collect
+talk_save(p.talk.ext, "AR1_heatwaves")
+
+# --- Concept: wrap-up, as hypothetical time series -----------------------------
+# Quiet (low-SD) vs loud (high-SD) Aleutian Low SLP anomalies, both white
+# noise. Each AL series has arrows out to its mixed-layer depth (MLD, top)
+# and SST (bottom) responses: white-shifted under the quiet AL, red-shifted
+# under the loud AL. SST carries the same warming trend in both states, MLD
+# none. Simulated series: no data, no statistics. Each variable has one y
+# range across the two states, so amplitude and persistence compare
+# directly. Black background; all MLD and SST lines light blue, so the
+# states differ only in their series' shape.
+set.seed(11)
+wrap.n     <- 60
+wrap.trend <- seq(-1.4, 1.4, length.out = wrap.n)      # SST warming, in SDs
+wrap_ar1   <- function(phi) {
+  x <- as.vector(arima.sim(model = list(ar = phi), n = wrap.n))
+  (x - mean(x)) / sd(x)
+}
+wrap.bg   <- "black"
+wrap.ink  <- "grey88"                                   # text, frames, arrows
+wrap.resp <- "#8ecdf5"                                  # MLD and SST lines, light blue
+wrap <- list(
+  quiet = list(label = "\u201cQuiet\u201d\nAleutian\nLow", shift = "White-shifted",
+               col = wrap.resp,
+               al = 0.4 * rnorm(wrap.n), mld = wrap_ar1(0.05),
+               sst = wrap_ar1(0.05) + wrap.trend),
+  loud  = list(label = "\u201cLoud\u201d\nAleutian\nLow", shift = "Red-shifted",
+               col = wrap.resp,
+               al = 1.3 * rnorm(wrap.n), mld = wrap_ar1(0.9),
+               sst = wrap_ar1(0.9) + wrap.trend))
+# Quiet responses use negative AR(1), -0.5 (the lowest observed 15-yr SST
+# AR(1) are -0.40 GOA and -0.61 EBS): each winter tends to undo the last, so
+# multi-year extremes are rare. They are drawn from their own seed after the
+# list is built, so the loud series are unchanged; this seed's draws show
+# their -0.5 (sample lag-1 -0.49 MLD, -0.51 detrended SST) with no
+# same-sign back-to-back excursion beyond 1.5 SD.
+set.seed(23)
+wrap$quiet$mld <- wrap_ar1(-0.5)
+wrap$quiet$sst <- wrap_ar1(-0.5) + wrap.trend
+# The SLP series get many more time steps, so they read as white noise. They
+# are drawn from their own seed after the rest, so the MLD and SST series
+# are unchanged from the first version of this slide.
+set.seed(12)
+wrap$quiet$al <- 0.4 * rnorm(400)
+wrap$loud$al  <- 1.3 * rnorm(400)
+wrap.ylim <- lapply(c(al = "al", mld = "mld", sst = "sst"), function(v)
+  range(unlist(lapply(wrap, `[[`, v))) * 1.05)
+
+# `title` goes above the panel, `ytitle` up its left side
+wrap_panel <- function(y, col, ylim, title = NULL, ytitle = NULL)
+  ggplot(data.frame(t = seq_along(y), y = y), aes(x = t, y = y)) +
+    geom_hline(yintercept = 0, colour = "grey35", linewidth = 0.6) +
+    geom_line(colour = col, linewidth = if (length(y) > 100) 0.7 else 1.2) +
+    coord_cartesian(ylim = ylim) +
+    labs(title = title, y = ytitle) +
+    theme_void() +
+    theme(plot.title = element_text(size = 16, face = "bold", colour = wrap.ink,
+                                    hjust = 0, margin = margin(0, 0, 2, 0, "mm")),
+          axis.title.y = element_text(size = 16, face = "bold", colour = wrap.ink,
+                                      angle = 90, margin = margin(0, 2, 0, 0, "mm")),
+          panel.border = element_rect(colour = "grey45", fill = NA, linewidth = 0.6))
+
+# Two arrows angling out from the AL panel to the MLD (up) and SST (down)
+# panels, aimed at their centres
+wrap_arrows <- function()
+  ggplot() +
+    annotate("segment", x = 0.06, xend = 0.92, y = 0.47, yend = c(0.79, 0.2),
+             colour = "grey70", linewidth = 2.2,
+             arrow = arrow(length = unit(5, "mm"), type = "closed")) +
+    coord_cartesian(xlim = c(0, 1), ylim = c(0, 1), expand = FALSE) +
+    theme_void()
+
+wrap_label <- function(txt)
+  wrap_elements(full = grid::textGrob(txt, gp = grid::gpar(fontsize = 22, fontface = "bold",
+                                                           col = "white", lineheight = 0.95)))
+
+wrap.cells <- list()
+for (st in names(wrap)) {
+  w <- wrap[[st]]
+  k <- if (st == "quiet") c("A", "B", "C", "D", "E") else c("F", "G", "H", "I", "J")
+  wrap.cells[k] <- list(
+    wrap_label(w$label),
+    wrap_panel(w$al, "grey60", wrap.ylim$al, "SLP"),
+    wrap_arrows(),
+    wrap_panel(w$mld, w$col, wrap.ylim$mld, title = w$shift, ytitle = "MLD"),
+    wrap_panel(w$sst, w$col, wrap.ylim$sst, ytitle = "SST"))
+}
+wrap.design <- "
+ABCD
+ABCE
+####
+FGHI
+FGHJ
+"
+p.wrap <- wrap_plots(wrap.cells[LETTERS[1:10]], design = wrap.design) +
+  plot_layout(widths = c(1, 3.4, 1.1, 4.6), heights = c(1, 1, 0.22, 1, 1)) &
+  theme(plot.margin = margin(2, 3, 2, 3, "mm"),
+        plot.background = element_rect(fill = wrap.bg, colour = NA))
+talk_save(p.wrap, "Concept_wrapup_time_series", bg = wrap.bg)
+
+# ============================================================
+# SECTION 28: GLOBAL WINTER SST AR(1) — 60S-65N, 15-yr rolling windows
+# ============================================================
+# Every 0.25-deg ocean cell from 60S to 65N (downloads.R Section 7: the
+# 60S-60N file plus a 60.25-65N strip), with the Fig. 2 method: winter
+# means from complete winters only, a linear detrend over the full record,
+# then 15-yr right-aligned rolling AR(1). Winter is Nov-Mar (year =
+# January) north of the equator, and the austral equivalent May-Sep (five
+# months centred on July) south of it; the equator row is treated as
+# northern. That gives 76 complete winters everywhere (1951-2026 north,
+# 1950-2025 south) and 62 rolling windows per cell. Raw SST is used: a
+# winter mean differs from a winter anomaly by a constant, which detrending
+# removes, so AR(1) is the same either way (Section 21).
+#
+# Summaries per cell, over its rolling windows: mean, median, mean of the
+# ten highest and mean of the ten lowest. The windows overlap, so each set
+# of ten comes from a few adjacent stretches of years.
+#
+# Figure: the four summaries for the Northern Hemisphere, 20-65N, drawn in
+# a 10-70N frame so the data has an empty border. The SLP EOF1 palette
+# (RdBu, stretched over each panel's own data range, so white sits at the
+# midpoint of that panel's values), with the GOA and EBS polygons outlined.
+#
+# Caveat: under sea ice ERA5 holds SST at 271.46 K, so in seasonally
+# ice-covered cells (Sea of Okhotsk, northern Bering Sea, Hudson Bay,
+# Baltic, Labrador coast) AR(1) partly tracks ice cover (cf. Section 22).
+# Windows of constant SST give no AR(1); cells with fewer than 20 valid
+# windows are left out.
+#
+# The per-cell result is cached in ./Data (gitignored, as are the inputs).
+# Requires Section 1 (polygons) and Section 21 (fig2.roll).
+
+glob.sst.files <- c("./Data/era5_sst_global60_1950_2026.nc",
+                    "./Data/era5_sst_6065N_1950_2026.nc")
+glob.cache     <- "./Data/era5_sst_global65_ar1_summary.rds"
+
+# roll_ar1_rows(), detrend_rows() and winter_matrix() are in the preamble.
+
+# Mean, median, mean of the ten highest and of the ten lowest of each row's
+# finite values
+ar1_summaries <- function(ar, k = 10, min.n = 20) {
+  t(apply(ar, 1, function(v) {
+    v <- sort(v[is.finite(v)]); n <- length(v)
+    if (n < min.n) return(rep(NA_real_, 4))
+    c(mean(v), (v[ceiling(n / 2)] + v[floor(n / 2) + 1]) / 2,
+      mean(tail(v, k)), mean(head(v, k)))
+  }))
+}
+
+# All cells of one file, read and processed 40 latitude rows at a time
+# (~0.5 GB as doubles)
+glob_file_ar1 <- function(f) {
+  nc.g  <- nc_open(f); on.exit(nc_close(nc.g))
+  lon.g <- as.vector(ncvar_get(nc.g, "longitude"))
+  lat.g <- as.vector(ncvar_get(nc.g, "latitude"))
+  dt.g  <- as.Date(as.POSIXct(ncvar_get(nc.g, "valid_time"),
+                              origin = "1970-01-01", tz = "UTC"))
+  A.nh <- winter_matrix(dt.g, c(11, 12, 1, 2, 3),
+                        function(y, m) ifelse(m %in% c(11, 12), y + 1L, y))
+  A.sh <- winter_matrix(dt.g, 5:9, function(y, m) y)
+  message(sprintf("%s: %d x %d cells, %d months; winters NH %s-%s (%d), SH %s-%s (%d)",
+                  basename(f), length(lon.g), length(lat.g), length(dt.g),
+                  colnames(A.nh)[1], tail(colnames(A.nh), 1), ncol(A.nh),
+                  colnames(A.sh)[1], tail(colnames(A.sh), 1), ncol(A.sh)))
+  rows <- split(seq_along(lat.g), ceiling(seq_along(lat.g) / 40))
+  bind_rows(lapply(rows, function(r) {
+    x <- ncvar_get(nc.g, "sst", start = c(1, min(r), 1),
+                   count = c(-1, length(r), -1), collapse_degen = FALSE)
+    m <- matrix(x, ncol = length(dt.g))              # rows: lon fastest, then lat
+    cell.lat <- rep(lat.g[r], each = length(lon.g))
+    out <- data.frame(lon = to360(rep(lon.g, length(r))), lat = cell.lat,
+                      mean = NA_real_, median = NA_real_,
+                      top10 = NA_real_, bottom10 = NA_real_)
+    for (hem in c("N", "S")) {
+      i <- if (hem == "N") cell.lat >= 0 else cell.lat < 0
+      i <- i & rowSums(is.na(m)) == 0                 # ocean cells with every month
+      if (!any(i)) next
+      w <- m[i, , drop = FALSE] %*% (if (hem == "N") A.nh else A.sh)
+      out[i, c("mean", "median", "top10", "bottom10")] <-
+        ar1_summaries(roll_ar1_rows(detrend_rows(w)))
+    }
+    out
+  }))
+}
+
+if (file.exists(glob.cache)) {
+  message("Loading cached global AR(1) summaries: ", glob.cache)
+  glob.ar1 <- readRDS(glob.cache)
+} else {
+  stopifnot(all(file.exists(glob.sst.files)))
+  glob.ar1 <- bind_rows(lapply(glob.sst.files, glob_file_ar1)) %>%
+    filter(!is.na(mean))
+  saveRDS(glob.ar1, glob.cache, compress = "xz")
+  message("Saved: ", glob.cache)
+}
+
+# --- GOA and EBS: the same summaries, from Fig. 2's series and from the
+# cells inside each polygon -------------------------------------------------
+glob.in <- list(GOA = inpoly_vec(glob.ar1$lon, glob.ar1$lat, goa.poly$lon, goa.poly$lat),
+                EBS = inpoly_vec(glob.ar1$lon, glob.ar1$lat, ebs.poly$lon, ebs.poly$lat))
+glob.study <- bind_rows(lapply(c("GOA", "EBS"), function(reg) {
+  v <- sort(fig2.roll$ar1[fig2.roll$region == reg & !is.na(fig2.roll$ar1)])
+  cells <- glob.ar1[glob.in[[reg]], ]
+  data.frame(region = reg, source = c("region-mean series", "median of cells"),
+             n.cells = c(NA, nrow(cells)),
+             mean = c(mean(v), median(cells$mean)),
+             median = c(median(v), median(cells$median)),
+             top10 = c(mean(tail(v, 10)), median(cells$top10)),
+             bottom10 = c(mean(head(v, 10)), median(cells$bottom10)))
+}))
+message("Rolling winter SST AR(1) summaries, GOA and EBS:")
+print(mutate(glob.study, across(where(is.double), ~ round(.x, 3))))
+write.csv(glob.study, "./Output/global_sst_ar1_GOA_EBS.csv", row.names = FALSE)
+
+# --- Figure: four summaries, 20-65N ------------------------------------------
+glob.nh    <- filter(glob.ar1, lat >= 20, lat <= 65)
+glob.coast <- map_data("world2")
+glob.polys <- bind_rows(
+  data.frame(goa.poly[c("lon", "lat")], area = "GOA")[c(seq_len(nrow(goa.poly)), 1), ],
+  data.frame(ebs.poly[c("lon", "lat")], area = "EBS")[c(seq_len(nrow(ebs.poly)), 1), ])
+
+glob_panel <- function(var, title, tag, x.labels = FALSE)
+  ggplot(glob.nh, aes(x = lon, y = lat)) +
+    geom_raster(aes(fill = .data[[var]])) +
+    geom_polygon(data = glob.coast, aes(x = long, y = lat, group = group),
+                 fill = "grey80", colour = NA) +
+    geom_path(data = glob.polys, aes(x = lon, y = lat, group = area),
+              colour = "black", linewidth = 0.3) +
+    # SLP EOF1 palette, stretched over this panel's data range
+    scale_fill_distiller(palette = "RdBu", direction = -1, name = "AR(1)") +
+    scale_x_continuous(breaks = seq(60, 300, 60), labels = lon_label) +
+    scale_y_continuous(breaks = c(20, 40, 60), labels = function(y) paste0(y, "\u00b0N")) +
+    coord_fixed(xlim = c(0, 360), ylim = c(10, 70), expand = FALSE) +
+    guides(fill = guide_colourbar(barwidth = unit(3, "mm"), barheight = unit(20, "mm"),
+                                  frame.colour = "black", ticks.colour = "black")) +
+    labs(title = paste(tag, title), x = NULL, y = NULL) +       # tag in the title line
+    theme_grl() +
+    theme(panel.grid.major = element_blank(),
+          axis.text.x = if (x.labels) element_text(size = 7) else element_blank(),
+          axis.ticks.x = if (x.labels) element_line(linewidth = 0.25) else element_blank(),
+          plot.title = element_text(size = 8, margin = margin(0, 0, 1, 0, "mm")),
+          legend.box.spacing = unit(1, "mm"))
+
+p.glob <- glob_panel("mean", "Mean of rolling AR(1)", "(a)") /
+  glob_panel("median", "Median of rolling AR(1)", "(b)") /
+  glob_panel("top10", "Mean of the 10 highest windows", "(c)") /
+  glob_panel("bottom10", "Mean of the 10 lowest windows", "(d)", x.labels = TRUE)
+
+ggsave("./Figures/Global_SST_AR1_NH_summary_maps.png", plot = p.glob,
+       width = grl.width.full, height = 5.6, dpi = 400, bg = "white")
+message("Saved: Figures/Global_SST_AR1_NH_summary_maps.png")
+
+# ============================================================
+# SECTION 29: MOM6 NEP10k HINDCAST — AL SD vs SST and MLD AR(1)
+# ============================================================
+# Does NOAA CEFI's MOM6-SIS2-COBALT Northeast Pacific hindcast (downloads.R
+# Section 8; Drenkard et al. 2025, GMD) reproduce the observed link between
+# AL SLP SD and winter SST AR(1), and does its mixed layer redden with it?
+# The hindcast is forced by ERA5 (hourly, bulk formulae) with no interior
+# nudging or assimilation, so its atmosphere -- and the AL SD -- is the
+# observed one; the ocean's response is the model's own.
+#
+# Method as in Figs. 2, 4 and 5: GOA and EBS polygon means (area-weighted,
+# on the regular 0.29 x 0.086 deg regrid), complete Nov-Mar winters (1994-
+# 2025; the hindcast runs Jan 1993 - Dec 2025), linear detrend, then 15-yr
+# right-aligned rolling AR(1): 18 windows, ending 2008-2025. Observed
+# counterparts are recomputed on the same winters (ERA5 SST from Section 21,
+# ORAS5 MLD from Section 7; both 0.03 kg/m3 MLD criterion) so the detrending
+# matches; AL SD is Fig. 4's complete-winter series (Section 25).
+# Correlations use the modified Chelton test (Section 5, one-sided).
+#
+# Caveats:
+#   - The 18 windows span only the rise from the 2000s AR(1) minimum to the
+#     2010s-20s maximum, so correlations over them are dominated by one
+#     shared rise (N* ~5-8).
+#   - The bulk formulae compute heat fluxes from ERA5 air temperature and
+#     humidity, which were produced over the observed SST, so they pull the
+#     model's SST toward the observed one (winter means r ~ 0.99). Agreement
+#     in SST AR(1) is therefore weak evidence about mechanism. Mixed-layer
+#     depth is not constrained that way and is the more independent test.
+# Requires Sections 1, 5, 7, 21, 25 and 26.
+
+mom6.files <- setNames(
+  sprintf("./Data/MOM6_NEP/%s.nep.full.hcast.monthly.regrid.r20260701.199301-202512.nc",
+          c("tos", "MLD_003")), c("tos", "MLD_003"))
+mom6.cache <- "./Output/MOM6_NEP_hindcast_GOA_EBS_monthly.csv"
+
+if (file.exists(mom6.cache)) {
+  message("Loading cached MOM6 hindcast GOA/EBS monthly series: ", mom6.cache)
+  mom6.monthly <- read.csv(mom6.cache)
+} else {
+  nc.m  <- nc_open(mom6.files[["tos"]])
+  lon.m <- as.vector(ncvar_get(nc.m, "lon"))
+  lat.m <- as.vector(ncvar_get(nc.m, "lat"))
+  dt.m  <- as.Date("1993-01-01") + as.vector(ncvar_get(nc.m, "time"))   # days since 1993-01-01
+  nc_close(nc.m)
+  g.m <- expand.grid(lon = lon.m, lat = lat.m)                          # lon fastest, as the data
+  # Cell area ~ cos(lat) * dlon * dlat; dlon and dlat are uniform on this grid
+  w.m <- cos(g.m$lat * pi / 180)
+  masks <- list(GOA = inpoly_vec(g.m$lon, g.m$lat, goa.poly$lon, goa.poly$lat),
+                EBS = inpoly_vec(g.m$lon, g.m$lat, ebs.poly$lon, ebs.poly$lat))
+  message(sprintf("MOM6 regrid: %d x %d, %s to %s; mask cells GOA %d, EBS %d",
+                  length(lon.m), length(lat.m), format(min(dt.m), "%b %Y"),
+                  format(max(dt.m), "%b %Y"), sum(masks$GOA), sum(masks$EBS)))
+  region_means <- function(f, v) {
+    nc <- nc_open(f); x <- ncvar_get(nc, v); nc_close(nc)
+    m <- matrix(x, ncol = length(dt.m)); rm(x)
+    sapply(masks, function(k) {
+      y <- m[k, , drop = FALSE]; ww <- w.m[k]
+      colSums(y * ww, na.rm = TRUE) / colSums((!is.na(y)) * ww)
+    })
+  }
+  sst.m <- region_means(mom6.files[["tos"]], "tos")
+  mld.m <- region_means(mom6.files[["MLD_003"]], "MLD_003")
+  mom6.monthly <- data.frame(year  = as.integer(format(dt.m, "%Y")),
+                             month = as.integer(format(dt.m, "%m")),
+                             GOA.sst = sst.m[, "GOA"], EBS.sst = sst.m[, "EBS"],
+                             GOA.mld = mld.m[, "GOA"], EBS.mld = mld.m[, "EBS"])
+  write.csv(mom6.monthly, mom6.cache, row.names = FALSE)
+  message("Saved: ", mom6.cache)
+}
+
+# --- Complete winters and rolling AR(1) ---------------------------------------
+mom6.winter <- mom6.monthly %>%
+  mutate(year = ifelse(month %in% c(11, 12), year + 1L, year)) %>%
+  filter(month %in% c(11, 12, 1, 2, 3)) %>%
+  group_by(year) %>%
+  filter(n() == 5) %>%
+  summarise(across(-month, mean), .groups = "drop")
+mom6.years <- mom6.winter$year
+
+ar1_same <- function(x) roll_ar1_right(detrend_lin(x))
+mom6.ar1 <- bind_rows(lapply(c("GOA", "EBS"), function(reg) {
+  obs.sst <- fig2.winter[[reg]][match(mom6.years, fig2.winter$year)]
+  obs.mld <- mld.win[[reg]][match(mom6.years, mld.win$year)]
+  stopifnot(!anyNA(obs.sst), !anyNA(obs.mld))
+  data.frame(region = reg, year = mom6.years,
+             mom6.sst = ar1_same(mom6.winter[[paste0(reg, ".sst")]]),
+             obs.sst  = ar1_same(obs.sst),
+             mom6.mld = ar1_same(mom6.winter[[paste0(reg, ".mld")]]),
+             obs.mld  = ar1_same(obs.mld))
+})) %>%
+  filter(!is.na(mom6.sst)) %>%
+  left_join(select(fig4.al, year, AL.sd), by = "year")
+
+# --- Statistics ---------------------------------------------------------------
+chel_row <- function(reg, x, y, label) {
+  d <- filter(mom6.ar1, region == reg)
+  ct <- chelton_test(d[[x]], d[[y]])
+  data.frame(region = reg, comparison = label, r = ct$r.obs, n.eff = ct$n.eff,
+             p.one.sided = ct$pval, n.windows = nrow(d))
+}
+mom6.stats <- bind_rows(lapply(c("GOA", "EBS"), function(reg) {
+  bind_rows(
+    data.frame(region = reg, comparison = "winter SST, MOM6 vs ERA5 (detrended)",
+               r = cor(detrend_lin(mom6.winter[[paste0(reg, ".sst")]]),
+                       detrend_lin(fig2.winter[[reg]][match(mom6.years, fig2.winter$year)])),
+               n.eff = NA, p.one.sided = NA, n.windows = NA),
+    data.frame(region = reg, comparison = "winter MLD, MOM6 vs ORAS5 (detrended)",
+               r = cor(detrend_lin(mom6.winter[[paste0(reg, ".mld")]]),
+                       detrend_lin(mld.win[[reg]][match(mom6.years, mld.win$year)])),
+               n.eff = NA, p.one.sided = NA, n.windows = NA),
+    chel_row(reg, "mom6.sst", "obs.sst", "SST AR(1), MOM6 vs ERA5"),
+    chel_row(reg, "mom6.mld", "obs.mld", "MLD AR(1), MOM6 vs ORAS5"),
+    chel_row(reg, "mom6.sst", "AL.sd",   "SST AR(1) vs AL SD, MOM6"),
+    chel_row(reg, "obs.sst",  "AL.sd",   "SST AR(1) vs AL SD, ERA5"),
+    chel_row(reg, "mom6.mld", "AL.sd",   "MLD AR(1) vs AL SD, MOM6"),
+    chel_row(reg, "obs.mld",  "AL.sd",   "MLD AR(1) vs AL SD, ORAS5"),
+    chel_row(reg, "mom6.mld", "mom6.sst", "SST AR(1) vs MLD AR(1), MOM6"))
+}))
+message(sprintf("MOM6 hindcast vs observations, windows %d-%d:",
+                min(mom6.ar1$year), max(mom6.ar1$year)))
+print(mutate(mom6.stats, across(c(r, n.eff, p.one.sided), ~ round(.x, 3))))
+write.csv(mom6.stats, "./Output/MOM6_NEP_hindcast_AR1_stats.csv", row.names = FALSE)
+
+# --- Figure -------------------------------------------------------------------
+# Top: AL SLP SD (complete winters), with the hindcast's 18 windows shaded.
+# Below: SST AR(1) (row 2) and MLD AR(1) (row 3) for GOA and EBS. Observed
+# AR(1) over the full record in grey (Figs. 2 and 5), observed AR(1) on the
+# hindcast's winters in black, and MOM6 in the region colour.
+mom6.regions <- c(GOA = "Gulf of Alaska", EBS = "Eastern Bering Sea")
+mom6.span  <- range(mom6.ar1$year)
+mom6.shade <- annotate("rect", xmin = mom6.span[1] - 0.5, xmax = mom6.span[2] + 0.5,
+                       ymin = -Inf, ymax = Inf, fill = "grey93")
+mom6.xlim  <- c(1964, 2027)
+mom6.x     <- scale_x_continuous(limits = mom6.xlim, breaks = seq(1970, 2020, 10))
+mom6.theme <- theme_grl() + theme(plot.tag = element_text(size = 9, face = "bold"))
+
+p.mom6.al <- ggplot(filter(fig4.al, !is.na(AL.sd)), aes(x = year, y = AL.sd)) +
+  mom6.shade +
+  geom_hline(yintercept = 0, colour = "grey70", linewidth = 0.25) +
+  geom_line(colour = "grey30", linewidth = 0.4, linetype = "dashed") +
+  geom_point(colour = "grey30", size = 0.7, shape = 1) +
+  mom6.x +
+  labs(x = NULL, y = "AL SLP SD\n(z-scored)", tag = "(a)") +
+  mom6.theme
+
+mom6_panel <- function(reg, var, tag, y.title = NULL) {
+  full <- if (var == "sst") filter(fig2.roll, region == reg, !is.na(ar1)) %>% select(year, ar1)
+          else transmute(fig5.dat, year, ar1 = .data[[paste0(reg, ".ar1")]])
+  d <- filter(mom6.ar1, region == reg)
+  st <- filter(mom6.stats, region == reg)
+  r.obs <- st$r[st$comparison == if (var == "sst") "SST AR(1), MOM6 vs ERA5" else "MLD AR(1), MOM6 vs ORAS5"]
+  r.al  <- st[st$comparison == paste0(toupper(var), " AR(1) vs AL SD, MOM6"), ]
+  lbl <- sprintf("MOM6 vs obs. r = %.2f\nMOM6 vs AL SD r = %.2f, p = %.3f",
+                 r.obs, r.al$r, r.al$p.one.sided)
+  series <- c(full = "Observed, full record", same = "Observed, hindcast years",
+              mom6 = "MOM6 hindcast (GOA orange, EBS blue)")
+  ggplot() +
+    mom6.shade +
+    geom_hline(yintercept = 0, colour = "grey70", linewidth = 0.25) +
+    geom_line(data = full, aes(x = year, y = ar1, colour = "full"), linewidth = 0.35) +
+    geom_line(data = d, aes(x = year, y = .data[[paste0("obs.", var)]], colour = "same"),
+              linewidth = 0.45) +
+    geom_line(data = d, aes(x = year, y = .data[[paste0("mom6.", var)]], colour = "mom6"),
+              linewidth = 0.6) +
+    annotate("text", x = mom6.xlim[1] + 1, y = -Inf, label = lbl, hjust = 0,
+             vjust = -0.3, size = 6.5 / .pt, lineheight = 1) +
+    scale_colour_manual(values = c(full = "grey65", same = "black", mom6 = area.colors[[reg]]),
+                        breaks = names(series), labels = series, name = NULL) +
+    mom6.x +
+    labs(x = NULL, y = y.title, tag = tag,
+         title = if (var == "sst") mom6.regions[[reg]] else NULL) +
+    # One legend, from the GOA SST panel: the MOM6 colour differs by region,
+    # so the panels' legends would not collect into one
+    { if (!(reg == "GOA" && var == "sst")) guides(colour = "none") } +
+    mom6.theme +
+    theme(plot.title = element_text(size = 9, hjust = 0.5))
+}
+
+p.mom6 <- p.mom6.al /
+  (mom6_panel("GOA", "sst", "(b)", "SST AR(1)") | mom6_panel("EBS", "sst", "(c)")) /
+  (mom6_panel("GOA", "mld", "(d)", "MLD AR(1)") | mom6_panel("EBS", "mld", "(e)")) +
+  plot_layout(heights = c(0.6, 1, 1), guides = "collect") &
+  theme(legend.position = "bottom", legend.margin = margin(0, 0, 0, 0),
+        legend.box.spacing = unit(1, "mm"))
+ggsave("./Figures/MOM6_hindcast_AR1_comparison.png", plot = p.mom6,
+       width = grl.width.full, height = 6.4, dpi = 400, bg = "white")
+message("Saved: Figures/MOM6_hindcast_AR1_comparison.png")
+
+# ============================================================
+# SECTION 30: MOM6 HINDCAST MIXED-LAYER HEAT BUDGET — WHAT SETS SST AR(1)
+# ============================================================
+# What carries winter-to-winter SST memory in the MOM6 NEP10k hindcast
+# (Section 29)? In each grid cell the monthly change in SST is split into
+# the heating of the mixed layer by the net surface heat flux,
+#   dT_F = Q dt / (rho cp h)     (Q = hfds, h = MLD_003, both averaged
+#                                 over consecutive monthly means)
+# and the residual dT_E = dT - dT_F: entrainment at the mixed-layer base,
+# advection, mixing, and every approximation (SST stands in for the
+# mixed-layer mean temperature, shortwave that passes below a shallow
+# summer mixed layer, monthly means). The hindcast has no entrainment or
+# temperature-tendency output, so the residual cannot be split further
+# without its 3-D temperature (thetao, 4.6 GB). dT_F is split once more into
+# the turbulent (latent + sensible, hflso + hfsso) part, which the bulk
+# formulae compute from ERA5 air temperature and humidity, and the rest
+# (radiation and minor terms).
+#
+# Winter-to-winter decomposition. The change in winter (Nov-Mar) mean SST
+# from one winter to the next is exactly the mean, over the five winter
+# months, of the twelve monthly increments since the same month a year
+# earlier, so it splits exactly into summed increments by season and term.
+# With T the linearly detrended winter mean (1994-2025, as in Section 29),
+# the persistence coefficient
+#   phi = cov(T_y, T_y-1) / var(T_y-1) = 1 + b_MarAug + b_SepFeb,
+#   b_X = cov(S_X(y), T_y-1) / var(T_y-1),
+# where S_X is the sum of one season's increments: b says how strongly that
+# season erodes (negative) or rebuilds (positive) last winter's anomaly, and
+# phi = 1 would be perfect memory. phi is a regression slope, close to but
+# not the same as the acf-based AR(1). The season totals are just SST
+# changes, so they do not depend on the budget split. Each season is then
+# split into surface flux (b_F, with its turbulent part) and residual (b_E).
+# That split is reliable in Sep-Feb, when the mixed layer is deep, but not
+# in Mar-Aug: over a shallow summer mixed layer Q/(rho cp h) is large, and
+# shortwave passing below it, plus the difference between SST and the
+# layer's mean temperature, land in the residual (mean summer F and E are
+# several degC per month, of opposite sign). Computed over all years and in
+# the 18 rolling 15-winter windows of Section 29.
+#
+# Caveat: the turbulent fluxes respond to ERA5 air temperature, which
+# follows the observed SST, so a persistent surface flux can be the
+# atmosphere carrying memory rather than the ocean (Section 29).
+# Requires Sections 1 and 29.
+
+ml.cache <- "./Output/MOM6_NEP_hindcast_GOA_EBS_ml_budget_monthly.csv"
+ml.rho <- 1025; ml.cp <- 3992          # MOM6's reference density and heat capacity
+
+if (file.exists(ml.cache)) {
+  message("Loading cached MOM6 mixed-layer budget terms: ", ml.cache)
+  ml.monthly <- read.csv(ml.cache)
+} else {
+  mf <- function(v) sprintf("./Data/MOM6_NEP/%s.nep.full.hcast.monthly.regrid.r20260701.199301-202512.nc", v)
+  nc.b  <- nc_open(mf("tos"))
+  lon.b <- as.vector(ncvar_get(nc.b, "lon")); lat.b <- as.vector(ncvar_get(nc.b, "lat"))
+  dt.b  <- as.Date("1993-01-01") + as.vector(ncvar_get(nc.b, "time"))
+  nc_close(nc.b)
+  # Read only the box holding both polygons
+  bi <- which(lon.b >= 182 & lon.b <= 235); bj <- which(lat.b >= 49 & lat.b <= 66)
+  g.b <- expand.grid(lon = lon.b[bi], lat = lat.b[bj])
+  read_box <- function(v) {
+    nc <- nc_open(mf(v)); on.exit(nc_close(nc))
+    matrix(ncvar_get(nc, v, start = c(min(bi), min(bj), 1),
+                     count = c(length(bi), length(bj), -1)), ncol = length(dt.b))
+  }
+  T.b <- read_box("tos"); h.b <- read_box("MLD_003"); Q.b <- read_box("hfds")
+  Qt.b <- read_box("hflso") + read_box("hfsso")
+  # Increment j (j = 2..n) runs from mid-month j-1 to mid-month j; fluxes and
+  # depths are averaged over the two months
+  n.b   <- length(dt.b)
+  days  <- as.numeric(diff(seq(as.Date(format(dt.b[1], "%Y-%m-01")), by = "month",
+                               length.out = n.b + 1)))
+  dtsec <- (days[-n.b] + days[-1]) / 2 * 86400
+  pair  <- function(m) (m[, -n.b, drop = FALSE] + m[, -1, drop = FALSE]) / 2
+  hm    <- pair(h.b)
+  F.b   <- sweep(pair(Q.b), 2, dtsec, "*") / (ml.rho * ml.cp * hm)
+  Ft.b  <- sweep(pair(Qt.b), 2, dtsec, "*") / (ml.rho * ml.cp * hm)
+  dT.b  <- T.b[, -1, drop = FALSE] - T.b[, -n.b, drop = FALSE]
+  ok.b  <- rowSums(is.na(T.b) | is.na(h.b) | is.na(Q.b) | is.na(Qt.b)) == 0
+  w.b   <- cos(g.b$lat * pi / 180)
+  ml.monthly <- bind_rows(lapply(c("GOA", "EBS"), function(reg) {
+    poly <- if (reg == "GOA") goa.poly else ebs.poly
+    k <- ok.b & inpoly_vec(g.b$lon, g.b$lat, poly$lon, poly$lat)
+    wm <- function(m) colSums(m[k, , drop = FALSE] * w.b[k]) / sum(w.b[k])
+    data.frame(region = reg,
+               year  = as.integer(format(dt.b, "%Y")),
+               month = as.integer(format(dt.b, "%m")),
+               T  = wm(T.b), dT = c(NA, wm(dT.b)),
+               F  = c(NA, wm(F.b)), F.turb = c(NA, wm(Ft.b)), n.cells = sum(k))
+  }))
+  write.csv(ml.monthly, ml.cache, row.names = FALSE)
+  message("Saved: ", ml.cache)
+}
+
+# Region SST here should be Section 29's (same masks and weights; cells with
+# any missing month are dropped here)
+ml.check <- ml.monthly %>%
+  inner_join(transmute(mom6.monthly, year, month, GOA = GOA.sst, EBS = EBS.sst), by = c("year", "month")) %>%
+  mutate(s29 = ifelse(region == "GOA", GOA, EBS)) %>%
+  group_by(region) %>% summarise(max.diff = max(abs(T - s29)), .groups = "drop")
+message("Mixed-layer budget SST vs Section 29 SST, max |diff| (degC):")
+print(as.data.frame(ml.check))
+
+# --- Winter means and the summed increments between consecutive winters -----
+ml.seasons <- list(SepFeb = c(9:12, 1, 2), MarAug = 3:8)   # month an increment ends
+ml_decompose <- function(d) {
+  d <- arrange(d, year, month)
+  d$E <- d$dT - d$F
+  idx <- function(y, m) which(d$year == y & d$month == m)
+  win.months <- list(c(-1, 11), c(-1, 12), c(0, 1), c(0, 2), c(0, 3))
+  years <- (min(d$year) + 1):max(d$year)
+  years <- years[sapply(years, function(y) all(sapply(win.months, function(wm)
+    length(idx(y + wm[1], wm[2])) == 1)))]
+  wT <- sapply(years, function(y) mean(sapply(win.months, function(wm) d$T[idx(y + wm[1], wm[2])])))
+  sums <- function(y, col, months = 1:12) mean(sapply(win.months, function(wm) {
+    i <- idx(y + wm[1], wm[2]); j <- (i - 11):i
+    sum(d[[col]][j] * (d$month[j] %in% months))
+  }))
+  out <- data.frame(year = years, T = wT)
+  later <- years[-1]
+  out$S.dT <- c(NA, sapply(later, sums, col = "dT"))
+  for (sn in names(ml.seasons)) for (col in c("dT", "F", "F.turb", "E"))
+    out[[paste("S", col, sn, sep = ".")]] <- c(NA, sapply(later, sums, col = col,
+                                                          months = ml.seasons[[sn]]))
+  out
+}
+ml.winter <- bind_rows(lapply(split(ml.monthly, ml.monthly$region), function(d)
+  cbind(region = d$region[1], ml_decompose(d))))
+ml.closure <- ml.winter %>% group_by(region) %>%
+  summarise(max.diff = max(abs(S.dT - c(NA, diff(T))), na.rm = TRUE), .groups = "drop")
+message("Closure, summed increments vs change in winter-mean SST, max |diff|:")
+print(as.data.frame(ml.closure))
+
+# Regression of each summed term on last winter's anomaly, over the pairs of
+# consecutive winters in `w` (Td: detrended over the full record)
+ml_coefs <- function(w) {
+  w <- w %>% mutate(Tprev = lag(Td)) %>% filter(!is.na(Tprev))
+  b <- function(x) cov(x, w$Tprev) / var(w$Tprev)
+  out <- data.frame(phi = b(w$Td), n.pairs = nrow(w))
+  for (sn in names(ml.seasons)) {
+    out[[paste0("b.", sn)]]          <- b(w[[paste0("S.dT.", sn)]])
+    out[[paste0("b.F.", sn)]]        <- b(w[[paste0("S.F.", sn)]])
+    out[[paste0("b.F.turb.", sn)]]   <- b(w[[paste0("S.F.turb.", sn)]])
+    out[[paste0("b.E.", sn)]]        <- b(w[[paste0("S.E.", sn)]])
+  }
+  out
+}
+ml.winter <- ml.winter %>% group_by(region) %>% mutate(Td = detrend_lin(T)) %>% ungroup()
+ml.full <- bind_rows(lapply(split(ml.winter, ml.winter$region), function(w)
+  cbind(region = w$region[1], window.end = NA, ml_coefs(w))))
+# Rolling windows: winters e-14..e and the 14 consecutive pairs inside them
+ml.roll <- bind_rows(lapply(split(ml.winter, ml.winter$region), function(w)
+  bind_rows(lapply((min(w$year) + 14):max(w$year), function(e)
+    cbind(region = w$region[1], window.end = e,
+          ml_coefs(filter(w, year >= e - 14, year <= e))))))) %>%
+  left_join(transmute(mom6.ar1, region, window.end = year, ar1 = mom6.sst),
+            by = c("region", "window.end"))
+for (x in list(ml.full, ml.roll))
+  stopifnot(isTRUE(all.equal(x$phi, 1 + x$b.SepFeb + x$b.MarAug)),
+            isTRUE(all.equal(x$b.SepFeb, x$b.F.SepFeb + x$b.E.SepFeb)),
+            isTRUE(all.equal(x$b.MarAug, x$b.F.MarAug + x$b.E.MarAug)))
+
+ml.terms.all <- c("phi", "b.MarAug", "b.SepFeb", "b.F.SepFeb", "b.F.turb.SepFeb",
+                  "b.E.SepFeb", "b.F.MarAug", "b.F.turb.MarAug", "b.E.MarAug")
+ml.change <- ml.roll %>% group_by(region) %>%
+  summarise(r.phi.ar1 = cor(phi, ar1),
+            across(all_of(ml.terms.all), ~ last(.x) - first(.x), .names = "d.{.col}"),
+            .groups = "drop")
+message("Persistence decomposition, all winters 1994-2025:")
+print(as.data.frame(mutate(ml.full, across(where(is.double), ~ round(.x, 2)))))
+message("Change from the first (2008) to the last (2025) window:")
+print(as.data.frame(mutate(ml.change, across(where(is.double), ~ round(.x, 2)))))
+write.csv(bind_rows(ml.full, select(ml.roll, -ar1)),
+          "./Output/MOM6_NEP_ml_budget_persistence.csv", row.names = FALSE)
+
+# --- Figure -------------------------------------------------------------------
+# Top row: persistence phi and the season totals it is made of. Bottom row:
+# the autumn-winter (Sep-Feb) total split into surface heat flux, its
+# turbulent part, and the residual. Colours avoid the GOA/EBS colours.
+ml_panel <- function(reg, terms, labs, cols, ltys, y.title = NULL, title = TRUE)
+  ml.roll %>%
+    filter(region == reg) %>%
+    select(window.end, all_of(names(terms))) %>%
+    pivot_longer(-window.end, names_to = "term") %>%
+    mutate(term = factor(term, levels = names(terms))) %>%
+    ggplot(aes(x = window.end, y = value, colour = term, linetype = term)) +
+    geom_hline(yintercept = 0, colour = "grey70", linewidth = 0.25) +
+    geom_line(linewidth = 0.55) +
+    scale_colour_manual(values = cols, labels = terms, name = NULL) +
+    scale_linetype_manual(values = ltys, labels = terms, name = NULL) +
+    scale_x_continuous(breaks = seq(2008, 2024, 4)) +
+    labs(title = if (title) mom6.regions[[reg]] else NULL,
+         x = "Year (end of 15-yr window)", y = y.title) +
+    theme_grl() +
+    theme(plot.title = element_text(size = 9, hjust = 0.5))
+
+ml.top <- c(phi = "Persistence φ = 1 + Mar-Aug + Sep-Feb",
+            b.MarAug = "Mar-Aug change", b.SepFeb = "Sep-Feb change")
+ml.bot <- c(b.SepFeb = "Sep-Feb change =", b.F.SepFeb = "surface heat flux",
+            b.F.turb.SepFeb = "  of which latent + sensible", b.E.SepFeb = "+ residual (entrainment, advection, mixing)")
+row_of <- function(terms, cols, ltys, y.title, title)
+  (ml_panel("GOA", terms, NULL, cols, ltys, y.title, title) |
+     ml_panel("EBS", terms, NULL, cols, ltys, NULL, title)) +
+  plot_layout(guides = "collect", axis_titles = "collect_x") &
+  theme(legend.position = "bottom", legend.margin = margin(0, 0, 0, 0),
+        legend.box.spacing = unit(1, "mm"), legend.key.width = unit(6, "mm"))
+p.ml <- wrap_elements(full = row_of(ml.top, c(phi = "black", b.MarAug = "#CC79A7", b.SepFeb = "#009E73"),
+                                    c(phi = "solid", b.MarAug = "solid", b.SepFeb = "solid"),
+                                    "Contribution to winter-to-\nwinter SST persistence", TRUE)) /
+  wrap_elements(full = row_of(ml.bot, c(b.SepFeb = "#009E73", b.F.SepFeb = "#6a3d9a",
+                                        b.F.turb.SepFeb = "#6a3d9a", b.E.SepFeb = "grey45"),
+                              c(b.SepFeb = "solid", b.F.SepFeb = "solid",
+                                b.F.turb.SepFeb = "22", b.E.SepFeb = "solid"),
+                              "Sep-Feb contribution", FALSE))
+ggsave("./Figures/MOM6_ml_budget_persistence.png", plot = p.ml,
+       width = grl.width.full, height = 5.2, dpi = 400, bg = "white")
+message("Saved: Figures/MOM6_ml_budget_persistence.png")
+
+# ============================================================
+# SECTION 31: ADF&G COMMERCIAL SALMON CATCH — 15-YR ROLLING AR(1)
+# ============================================================
+# Commercial salmon catch (numbers of fish) by ADF&G management area and
+# species, 1950-2025, for testing whether biological responses have
+# reddened along with SST. No single ADF&G file covers the period, so three
+# ADF&G-derived sources (downloads.R Section 9) are spliced:
+#   - 1950-1997  Byerly et al. (1999), ADF&G RIR 5J99-05 (subareas summed).
+#   - 1998-2016  ADF&G annual management report compilation (KNB/SASAP)
+#                for all areas but Southeast and PWS, which come from ADF&G
+#                fish-ticket totals (KNB/SASAP). The compilation ends in 2015
+#                for the AYK areas, so 2016 is missing there.
+#   - 2017-2025  ADF&G preliminary season summary tables.
+# Yukon switches to the compilation in 1995, not 1998: it and Byerly disagree
+# there (chum by ~4x), and the compilation matches ADF&G's modern tables.
+# Areas: Southeast (incl. Yakutat), Prince William Sound (incl. Copper and
+# Bering rivers), Cook Inlet, Kodiak, Chignik, Alaska Peninsula (North and
+# South Peninsula and Aleutians), Bristol Bay, Kuskokwim, Yukon, Norton
+# Sound, Kotzebue.
+#
+# Splice checks against ADF&G's own 2013 and 2014 tables are printed: area
+# totals agree within ~3% except Southeast and PWS, where fish tickets run
+# 2-10% low (likely hatchery cost-recovery catch), so those two series may
+# step up slightly at 2016/2017.
+#
+# Analysis (per Mike's notes of 2026-10-30):
+#   - Areas north of Bristol Bay (Kuskokwim, Yukon, Norton Sound, Kotzebue)
+#     are left out; their catch is kept in the output file only.
+#   - Ecosystems: GOA = Southeast, PWS, Cook Inlet, Kodiak, Chignik;
+#     EBS = Bristol Bay and the Alaska Peninsula (North and South, as asked).
+#   - Species: GOA odd- and even-year pink (by catch year), sockeye, chum
+#     and coho; EBS sockeye only.
+#   - Each catch is moved to its approximate year of ocean entry: pink and
+#     coho 1 year before catch, sockeye 2 (mostly x.2 and x.3 ages, mean
+#     ~2.4 ocean years), chum 3 (mostly 0.3). A uniform lag moves a series
+#     along the time axis without changing its AR(1).
+#   - Per series (one area, or the ecosystem total of catches), log catch is
+#     linearly detrended over its record, then a right-aligned rolling AR(1)
+#     over 15 years: 15 annual values, or 8 values for a pink line (one per
+#     generation), so pink AR(1) is generation to generation and noisy.
+#   - A zero or missing catch has no log; any window containing one gets
+#     no AR(1).
+#   - AR(1) is also computed on log catch without detrending (ar1.raw), as
+#     the persistence stakeholders experience: a trend within a window then
+#     counts as persistence.
+#   - Series end at 2025 minus the ocean-entry lag on the time axis: the
+#     last catch year is 2025 (2024 for even-year pink). ADF&G's 2026 table
+#     was not yet posted on 2026-10-30.
+
+salmon.dir   <- "./Data/ADFG_salmon"
+salmon.areas <- c("Southeast", "Prince William Sound", "Cook Inlet", "Kodiak", "Chignik",
+                  "Alaska Peninsula", "Bristol Bay", "Kuskokwim", "Yukon", "Norton Sound", "Kotzebue")
+salmon.sp    <- c("chinook", "sockeye", "coho", "pink", "chum")
+
+# --- ADF&G annual harvest tables (PDF) ---------------------------------------
+# One block per area; each species row gives average weight, price, number
+# of fish, pounds and value. A species row without numbers is a zero catch
+# ("No Harvest", or no fishery) unless the block says "Confidential".
+parse_adfg_harvest <- function(f, year) {
+  L <- trimws(unlist(strsplit(paste(pdftools::pdf_text(f), collapse = "\n"), "\n")))
+  thousands <- any(grepl("IN THOUSANDS", L, ignore.case = TRUE))
+  keys <- c("SOUTHEAST" = "Southeast", "PRINCE WILLIAM SOUND" = "Prince William Sound",
+            "COOK INLET" = "Cook Inlet", "BRISTOL BAY" = "Bristol Bay", "KODIAK" = "Kodiak",
+            "CHIGNIK" = "Chignik", "ALASKA PENINSULA" = "Alaska Peninsula",
+            "KUSKOKWIM" = "Kuskokwim", "YUKON" = "Yukon", "NORTON SOUND" = "Norton Sound",
+            "KOTZEBUE" = "Kotzebue", "ALASKA TOTALS" = "STOP")
+  area <- NA; rows <- list(); conf <- character(0)
+  for (s in L) {
+    hit <- names(keys)[startsWith(toupper(s), names(keys))]
+    if (length(hit)) {
+      area <- keys[[hit[which.max(nchar(hit))]]]
+      if (area == "STOP") break                       # area subtotals follow
+    }
+    if (is.na(area)) next
+    if (grepl("confidential", s, ignore.case = TRUE)) conf <- union(conf, area)
+    sp <- regmatches(toupper(s), regexpr("\\b(CHINOOK|SOCKEYE|COHO|PINK|CHUM)\\b", toupper(s)))
+    if (!length(sp)) next
+    rest <- sub(paste0(".*\\b", sp, "\\b"), "", toupper(s))
+    if (grepl("[A-Z]", rest)) next                    # a note ("NO MAJOR BUYER ..."): no catch
+    tok  <- regmatches(rest, gregexpr("\\$?[0-9][0-9,]*(\\.[0-9]+)?", rest))[[1]]
+    nums <- as.numeric(gsub(",", "", tok[!startsWith(tok, "$")]))   # weight, fish, pounds
+    if (length(nums) == 0) next                       # no catch reported
+    if (length(nums) < 3) stop(basename(f), ": cannot read ", area, " ", sp, ": ", s)
+    rows[[length(rows) + 1]] <- data.frame(area = area, species = tolower(sp),
+                                           catch = nums[2] * if (thousands) 1000 else 1)
+  }
+  got <- aggregate(catch ~ area + species, do.call(rbind, rows), sum)   # AK Pen N + S
+  expand.grid(area = salmon.areas, species = salmon.sp, stringsAsFactors = FALSE) %>%
+    left_join(got, by = c("area", "species")) %>%
+    mutate(year = year,
+           catch = ifelse(is.na(catch), ifelse(area %in% conf, NA, 0), catch),
+           source = "ADF&G harvest table")
+}
+
+# --- 1950-1997: Byerly et al. (1999), thousands of fish ------------------------
+byerly.map <- c(NSE = "Southeast", SSE = "Southeast", YAK = "Southeast", GSE = "Southeast",
+                PWS = "Prince William Sound", COP = "Prince William Sound", BER = "Prince William Sound",
+                CKI = "Cook Inlet", KOD = "Kodiak", CHG = "Chignik", NOP = "Alaska Peninsula",
+                SOP = "Alaska Peninsula", ALU = "Alaska Peninsula", BRB = "Bristol Bay",
+                KSK = "Kuskokwim", YUK = "Yukon", NRS = "Norton Sound", KTZ = "Kotzebue")
+byerly <- read.csv(file.path(salmon.dir, "byerly_1999_catch_by_area.csv"))
+stopifnot(all(byerly$Region %in% names(byerly.map)))
+salmon.byerly <- bind_rows(lapply(salmon.sp, function(s) {
+  v <- byerly[[tools::toTitleCase(s)]]
+  # one non-numeric cell (unallocated Southeast chinook, 1955: "I") counts as 0
+  data.frame(year = byerly$Year, area = byerly.map[byerly$Region], species = s,
+             catch = 1000 * suppressWarnings(as.numeric(ifelse(v == "I", "0", v))))
+})) %>%
+  group_by(year, area, species) %>% summarise(catch = sum(catch), .groups = "drop") %>%
+  filter(year >= 1950, year <= 1997, !(area == "Yukon" & year >= 1995)) %>%
+  mutate(source = "Byerly et al. 1999")
+
+# --- 1998-2016: ADF&G management report compilation; fish tickets for SE/PWS ---
+sasap.map <- c("Alaska Peninsula and Aleutian Islands" = "Alaska Peninsula", "Bristol Bay" = "Bristol Bay",
+               "Chignik" = "Chignik", "Cook Inlet" = "Cook Inlet", "Kodiak" = "Kodiak",
+               "Kotzebue" = "Kotzebue", "Kuskokwim" = "Kuskokwim", "Norton Sound" = "Norton Sound",
+               "Yukon" = "Yukon")
+salmon.sasap <- read.csv(file.path(salmon.dir, "sasap_commercial_harvest_reports.csv")) %>%
+  filter(SASAP.Region %in% names(sasap.map)) %>%
+  mutate(area = unname(sasap.map[SASAP.Region])) %>%
+  group_by(year, area, species) %>% summarise(catch = sum(harvest), .groups = "drop") %>%
+  filter(year <= 2016, year >= ifelse(area == "Yukon", 1995, 1998)) %>%
+  # These files list only species that were caught: a species missing from
+  # an area-year that has other records is a zero catch
+  complete(nesting(year, area), species = salmon.sp, fill = list(catch = 0)) %>%
+  mutate(source = "ADF&G management reports (SASAP)")
+ticket.map <- c("Juneau Hanies" = "Southeast", "Ketchikan Craig" = "Southeast",
+                "Petersburg Wrangell" = "Southeast", "Sitka Pelican" = "Southeast", "Yakutat" = "Southeast",
+                "PWS excluding CRBRED" = "Prince William Sound", "PWS Copper Bering Rivers" = "Prince William Sound",
+                "PWS Eastern District" = "Prince William Sound")
+salmon.tickets <- read.csv(file.path(salmon.dir, "sasap_fish_tickets_area_by_year.csv")) %>%
+  filter(AREA %in% names(ticket.map), Species %in% salmon.sp) %>%
+  mutate(area = unname(ticket.map[AREA])) %>%
+  group_by(year = YEAR, area, species = Species) %>%
+  summarise(catch = sum(No_of_Fish, na.rm = TRUE), .groups = "drop") %>%
+  complete(nesting(year, area), species = salmon.sp, fill = list(catch = 0)) %>%
+  mutate(source = "ADF&G fish tickets (SASAP)")
+
+# --- 2017-2025, and 2013-2014 for the splice check -----------------------------
+salmon.tables <- bind_rows(lapply(c(2013, 2014, 2017:2025), function(y)
+  parse_adfg_harvest(file.path(salmon.dir, sprintf("adfg_harvest_%d.pdf", y)), y)))
+
+salmon.check <- inner_join(
+  filter(salmon.tables, year %in% c(2013, 2014)),
+  bind_rows(filter(salmon.tickets, year %in% c(2013, 2014)), filter(salmon.sasap, year %in% c(2013, 2014))),
+  by = c("year", "area", "species"), suffix = c(".adfg", ".splice")) %>%
+  group_by(area, year) %>%
+  summarise(ratio = sum(catch.splice) / sum(catch.adfg, na.rm = TRUE), .groups = "drop") %>%
+  pivot_wider(names_from = year, values_from = ratio, names_prefix = "splice/ADF&G ")
+message("Splice check, 1998-2016 sources vs ADF&G's own 2013 and 2014 tables (area totals):")
+print(as.data.frame(mutate(salmon.check, across(where(is.numeric), ~ round(.x, 3)))))
+
+# --- Spliced series, 1950-2025 ------------------------------------------------
+salmon.catch <- bind_rows(
+  salmon.byerly,
+  salmon.sasap,
+  filter(salmon.tickets, year >= 1998, year <= 2016),
+  filter(salmon.tables, year >= 2017)) %>%
+  right_join(expand.grid(year = 1950:2025, area = salmon.areas, species = salmon.sp,
+                         stringsAsFactors = FALSE), by = c("year", "area", "species")) %>%
+  mutate(area = factor(area, levels = salmon.areas), species = factor(species, levels = salmon.sp)) %>%
+  arrange(area, species, year)
+stopifnot(!anyDuplicated(salmon.catch[c("year", "area", "species")]))
+salmon.catch <- bind_rows(
+  salmon.catch,
+  salmon.catch %>% group_by(year, area) %>%
+    summarise(catch = if (anyNA(catch)) NA_real_ else sum(catch),
+              source = paste(unique(na.omit(source)), collapse = "; "), .groups = "drop") %>%
+    mutate(species = factor("all species", levels = c(salmon.sp, "all species")))) %>%
+  mutate(species = factor(species, levels = c(salmon.sp, "all species")))
+write.csv(salmon.catch, "./Output/ADFG_salmon_catch_by_area_1950_2025.csv", row.names = FALSE)
+
+# --- Ecosystem series: lag to ocean entry, aggregate, detrend, rolling AR(1) ---
+salmon.eco  <- c("Southeast" = "GOA", "Prince William Sound" = "GOA", "Cook Inlet" = "GOA",
+                 "Kodiak" = "GOA", "Chignik" = "GOA", "Bristol Bay" = "EBS", "Alaska Peninsula" = "EBS")
+salmon.lag  <- c(pink = 1, coho = 1, sockeye = 2, chum = 3)   # years from ocean entry to catch
+salmon.sets <- data.frame(eco = c("GOA", "GOA", "GOA", "GOA", "GOA", "EBS"),
+                          species = c("pink", "pink", "sockeye", "chum", "coho", "sockeye"),
+                          line = c("odd", "even", "all", "all", "all", "all"))
+salmon.sets$panel <- with(salmon.sets, paste(eco, ifelse(line == "all", species,
+                                                         paste0(line, "-year pink"))))
+
+roll_ar1_strict <- function(x, width)
+  roll_right(x, width, function(v) if (anyNA(v)) NA_real_ else
+    acf(v, lag.max = 1, plot = FALSE)$acf[2])
+
+salmon.series <- bind_rows(lapply(seq_len(nrow(salmon.sets)), function(k) {
+  st <- salmon.sets[k, ]
+  d  <- salmon.catch %>%
+    filter(as.character(species) == st$species, as.character(area) %in% names(salmon.eco),
+           salmon.eco[as.character(area)] == st$eco) %>%
+    mutate(area = as.character(area),
+           line = ifelse(year %% 2 == 1, "odd", "even")) %>%
+    filter(st$line == "all" | line == st$line)
+  # each area, and the ecosystem total (strict: missing if any area is)
+  d <- bind_rows(select(d, year, area, catch),
+                 d %>% group_by(year) %>%
+                   summarise(catch = if (anyNA(catch)) NA_real_ else sum(catch), .groups = "drop") %>%
+                   mutate(area = paste(st$eco, "total")))
+  d %>%
+    mutate(eco = st$eco, species = st$species, line = st$line, panel = st$panel,
+           ocean.entry = year - salmon.lag[[st$species]]) %>%
+    group_by(area) %>%
+    arrange(ocean.entry, .by_group = TRUE) %>%
+    mutate(log.catch = ifelse(!is.na(catch) & catch > 0, log(catch), NA),
+           log.detr  = detrend_lin(log.catch),
+           ar1       = roll_ar1_strict(log.detr, if (st$line == "all") 15 else 8),
+           ar1.raw   = roll_ar1_strict(log.catch, if (st$line == "all") 15 else 8)) %>%
+    ungroup()
+}))
+# Check the detrending: no linear trend is left in any detrended series
+salmon.trend.left <- salmon.series %>% group_by(panel, area) %>%
+  summarise(slope = coef(lm(log.detr ~ ocean.entry))[2], .groups = "drop")
+stopifnot(max(abs(salmon.trend.left$slope)) < 1e-10)
+message(sprintf("Detrending check: max |remaining slope| = %.1e per year (%d series)",
+                max(abs(salmon.trend.left$slope)), nrow(salmon.trend.left)))
+
+write.csv(select(salmon.series, panel, eco, species, line, area, catch.year = year, ocean.entry,
+                 catch, log.catch, log.detr, ar1, ar1.raw),
+          "./Output/ADFG_salmon_catch_AR1_ecosystem.csv", row.names = FALSE)
+message("Rolling AR(1) windows per series (ocean-entry years of the last window):")
+print(as.data.frame(salmon.series %>% filter(!is.na(ar1)) %>% group_by(panel, area) %>%
+                      summarise(windows = n(), first = min(ocean.entry), last = max(ocean.entry),
+                                .groups = "drop")))
+
+# --- Figures: species x ecosystem ------------------------------------------------
+# One panel per species and ecosystem; thin lines are areas, the heavy black
+# line the ecosystem total. Area colours avoid the GOA/EBS figure colours.
+# Pink lines are drawn at their own two-year spacing; missing values are
+# kept, so lines break at gaps.
+salmon.area.cols <- c("Southeast" = "#1b9e77", "Prince William Sound" = "#7570b3",
+                      "Cook Inlet" = "#e7298a", "Kodiak" = "#66a61e", "Chignik" = "#a6761d",
+                      "Bristol Bay" = "#e6ab02", "Alaska Peninsula" = "#666666")
+salmon.plot <- salmon.series %>%
+  mutate(panel = factor(panel, levels = salmon.sets$panel),
+         total = grepl("total$", area),
+         area  = factor(ifelse(total, "Ecosystem total", area),
+                        levels = c(names(salmon.area.cols), "Ecosystem total")))
+salmon_fig <- function(var, y.title, file, x.title, x.lim, ref = NULL) {
+  p <- ggplot(salmon.plot, aes(x = ocean.entry, y = .data[[var]], group = area)) +
+    geom_hline(yintercept = 0, colour = "grey70", linewidth = 0.25) +
+    geom_line(data = filter(salmon.plot, !total), aes(colour = area), linewidth = 0.35, na.rm = TRUE) +
+    { if (!is.null(ref))      # the detrended ecosystem AR(1), for comparison
+        geom_line(data = filter(salmon.plot, total), aes(y = .data[[ref]]), colour = "black",
+                  linewidth = 0.5, linetype = "22", na.rm = TRUE) } +
+    geom_line(data = filter(salmon.plot, total), colour = "black", linewidth = 0.9, na.rm = TRUE) +
+    facet_wrap(~ panel, ncol = 3) +
+    scale_colour_manual(values = salmon.area.cols, name = NULL, drop = TRUE) +
+    scale_x_continuous(limits = x.lim, breaks = seq(1950, 2020, 10)) +
+    labs(x = x.title, y = y.title) +
+    theme_grl() +
+    theme(legend.position = "bottom", legend.margin = margin(0, 0, 0, 0),
+          legend.box.spacing = unit(1, "mm")) +
+    guides(colour = guide_legend(nrow = 1))
+  ggsave(file, plot = p, width = grl.width.full, height = 4.4, dpi = 400, bg = "white")
+  message("Saved: ", file)
+}
+salmon_fig("ar1", "AR(1) of detrended log catch, 15-yr window",
+           "./Figures/Salmon_catch_AR1_ecosystem.png",
+           "Year of ocean entry (end of 15-yr window)", c(1960, 2024))
+salmon_fig("log.detr", "Log catch, linearly detrended",
+           "./Figures/Salmon_catch_detrended_ecosystem.png",
+           "Year of ocean entry", c(1946, 2024))
+salmon_fig("ar1.raw", "AR(1) of log catch, not detrended, 15-yr window\n(dashed: ecosystem total, detrended)",
+           "./Figures/Salmon_catch_AR1_ecosystem_not_detrended.png",
+           "Year of ocean entry (end of 15-yr window)", c(1960, 2024), ref = "ar1")
+
+# ============================================================
+# SECTION 32: OBSERVATIONS vs MOM6 — SST AND MLD REGRESSED ON THE AL
+# ============================================================
+# Three regression maps -- SST AR(1) on AL SLP SD (Fig. 4a, Section 17),
+# winter MLD anomaly on winter AL SLP anomaly (Fig. 5a, Section 6) and MLD
+# AR(1) on AL SLP SD (Section 9) -- computed side by side from observations
+# (ERA5 SST, ORAS5 MLD) and from the MOM6 NEP10k hindcast (downloads.R
+# Sections 8 and 10).
+# Everything but the spatial domain is identical between the two: one
+# function handles every source and variable.
+#   - Months Jan 1993 - Dec 2025 (the hindcast's span); per cell, monthly
+#     anomalies from that period's monthly climatology, then a linear
+#     detrend of the monthly anomalies
+#   - Nov-Mar winter means (year = January), complete winters 1994-2025
+#   - SST and MLD AR(1): 15-yr right-aligned rolling AR(1) (windows ending
+#     2008-2025), regressed on Section 5's AL SLP SD (al$AL.sd), as in
+#     Sections 17 and 9
+#   - MLD anomaly: regressed on Section 5's winter AL SLP anomaly (al$SLP,
+#     32 winters), as in Section 6
+#   - GLS with AR(1) errors (ML) per cell; Benjamini-Hochberg FDR over each
+#     map's cells; averaged to 0.5 deg for plotting, q <= 0.05 contour
+#   - Colour limits shared across each row: max |beta| for the AR(1) maps
+#     (Sections 17 and 9), the 98th percentile of |beta| for the MLD anomaly
+#     (Section 6)
+# Domain: the observed maps' domain (160-250E, 20-66N) for both: ERA5 0.25
+# deg and ORAS5 ORCA025 cells, and the MOM6 cells inside it (CEFI's regular
+# grid; the hindcast's own domain extends to 11-81N and is cropped). FDR is
+# computed over each map's plotted cells, as in Section 6. The hindcast is
+# forced by ERA5, so the AL indices are the same for both.
+# The common period gives the AR(1) maps only 18 windows, spanning the rise
+# from the late-2000s minimum in AL SD and SST AR(1): regressions over them
+# are dominated by that one rise. The observed maps over 1964-2026 (Figs. 4a,
+# 5a) are a different, longer test.
+# Requires Sections 1, 4 and 5.
+
+cmp.cache  <- "./Data/MOM6_NEP/obs_vs_mom6_AL_regressions.rds"   # gitignored
+cmp.period <- as.Date(c("1993-01-01", "2025-12-31"))
+cmp.win    <- 1994:2025                          # complete Nov-Mar winters
+cmp.ends   <- cmp.win[15:length(cmp.win)]        # 15-yr window ends
+cmp.x <- list(sst.ar1 = al$AL.sd[match(cmp.ends, al$year)],
+              mld     = al$SLP[match(cmp.win, al$year)],
+              mld.ar1 = al$AL.sd[match(cmp.ends, al$year)])
+stopifnot(!anyNA(unlist(cmp.x)))
+
+# One pipeline for every source: m is cells x months. Winter means of the
+# detrended monthly anomalies (cells x 1994-2025 winters), for the ocean
+# cells (`ok`) with every month
+cmp_winter <- function(m, dates) {
+  in.p <- dates >= cmp.period[1] & dates <= cmp.period[2]
+  stopifnot(sum(in.p) == 396)                   # 33 years x 12 months
+  m <- m[, in.p, drop = FALSE]; dates <- dates[in.p]
+  ok <- rowSums(is.na(m)) == 0                   # ocean cells with every month
+  m  <- m[ok, , drop = FALSE]
+  mo <- as.integer(format(dates, "%m"))
+  for (k in 1:12) { j <- mo == k; m[, j] <- m[, j] - rowMeans(m[, j, drop = FALSE]) }
+  A <- winter_matrix(dates, c(11, 12, 1, 2, 3),
+                     function(y, mm) ifelse(mm %in% c(11, 12), y + 1L, y))
+  stopifnot(identical(as.integer(colnames(A)), cmp.win))
+  list(W = detrend_rows(m) %*% A, ok = ok)
+}
+cmp_regress <- function(m, dates, lon, lat, var, source) {
+  w  <- cmp_winter(m, dates); ok <- w$ok
+  Y  <- if (grepl("ar1", var)) roll_ar1_rows(w$W) else w$W
+  x <- cmp.x[[var]]
+  # GLS per cell, in parallel; windows of constant SST (held at the
+  # freezing point under sea ice) give no AR(1)
+  fit_cell <- function(y) {
+    okc <- is.finite(y)
+    if (sum(okc) < 10) return(c(NA_real_, NA_real_))
+    fit <- tryCatch(nlme::gls(y ~ x, data = data.frame(y = y[okc], x = x[okc]),
+                              correlation = nlme::corAR1(form = ~ 1), method = "ML"),
+                    error = function(e) NULL)
+    if (is.null(fit)) return(c(NA_real_, NA_real_))
+    s <- summary(fit)$tTable
+    c(s[2, 1], s[2, 4])
+  }
+  chunks <- split(seq_len(nrow(Y)), cut(seq_len(nrow(Y)), 64, labels = FALSE))
+  b <- do.call(rbind, parallel::mclapply(chunks, function(i) t(apply(Y[i, , drop = FALSE], 1, fit_cell)),
+                                         mc.cores = max(1, parallel::detectCores() - 2)))
+  message(sprintf("  %s %s: %d cells", source, var, nrow(Y)))
+  data.frame(source = source, var = var, lon = lon[ok], lat = lat[ok],
+             beta = b[, 1], pval = b[, 2]) %>% filter(!is.na(beta))
+}
+
+# Inputs, loaded only when a map is not yet in the cache
+cmp_input <- function(source, var) {
+  if (source == "obs" && startsWith(var, "sst")) {
+    nc.e  <- nc_open("./Data/era5_sst_NP_1950_2026.nc"); on.exit(nc_close(nc.e))
+    lon.e <- as.vector(ncvar_get(nc.e, "longitude")); lat.e <- as.vector(ncvar_get(nc.e, "latitude"))
+    ei <- which(to360(lon.e) >= 160 & to360(lon.e) <= 250); ej <- which(lat.e >= 20 & lat.e <= 66)
+    g  <- expand.grid(lon = to360(lon.e[ei]), lat = lat.e[ej])
+    list(m = matrix(ncvar_get(nc.e, "sst", start = c(min(ei), min(ej), 1),
+                              count = c(length(ei), length(ej), -1)), nrow = nrow(g)),
+         dates = as.Date(as.POSIXct(ncvar_get(nc.e, "valid_time"), origin = "1970-01-01", tz = "UTC")),
+         lon = g$lon, lat = g$lat)
+  } else if (source == "obs") {
+    o5 <- readRDS("./Data/ORAS5/oras5_mld_NP_1993_2025.rds")
+    oi <- o5$lon >= 160 & o5$lon <= 250 & o5$lat >= 20 & o5$lat <= 66
+    list(m = o5$mld[oi, ], dates = o5$dates, lon = o5$lon[oi], lat = o5$lat[oi])
+  } else {
+    v  <- if (startsWith(var, "sst")) "tos" else "MLD_003"
+    nc <- nc_open(sprintf("./Data/MOM6_NEP/%s.nep.full.hcast.monthly.regrid.r20260701.199301-202512.nc", v))
+    on.exit(nc_close(nc))
+    g  <- expand.grid(lon = as.vector(ncvar_get(nc, "lon")), lat = as.vector(ncvar_get(nc, "lat")))
+    list(m = matrix(ncvar_get(nc, v), nrow = nrow(g)),
+         dates = as.Date("1993-01-01") + as.vector(ncvar_get(nc, "time")),
+         lon = g$lon, lat = g$lat)
+  }
+}
+cmp.vars <- c("sst.ar1", "mld", "mld.ar1")
+cmp.reg  <- if (file.exists(cmp.cache)) readRDS(cmp.cache) else
+  data.frame(source = character(0), var = character(0))
+cmp.todo <- expand.grid(source = c("obs", "mom6"), var = cmp.vars, stringsAsFactors = FALSE) %>%
+  anti_join(distinct(cmp.reg, source, var), by = c("source", "var"))
+if (nrow(cmp.todo)) {
+  t0 <- Sys.time()
+  message("Regressions on the AL indices, Jan 1993 - Dec 2025:")
+  for (k in seq_len(nrow(cmp.todo))) {
+    inp <- cmp_input(cmp.todo$source[k], cmp.todo$var[k])
+    cmp.reg <- bind_rows(cmp.reg, cmp_regress(inp$m, inp$dates, inp$lon, inp$lat,
+                                              cmp.todo$var[k], cmp.todo$source[k]))
+    rm(inp); gc()
+  }
+  saveRDS(cmp.reg, cmp.cache, compress = "xz")
+  message(sprintf("Saved: %s (%.1f min)", cmp.cache, as.numeric(Sys.time() - t0, units = "mins")))
+} else message("Loading cached obs vs MOM6 regressions: ", cmp.cache)
+
+# The cache keeps MOM6's full domain; maps and statistics use the observed
+# maps' domain for both sources
+cmp.reg <- cmp.reg %>%
+  filter(lon >= 160, lon <= 250, lat >= 20, lat <= 66) %>%
+  group_by(source, var) %>%
+  mutate(qval = p.adjust(pval, method = "BH")) %>% ungroup()
+
+# --- Summary: significance, GOA/EBS means, and obs-MOM6 pattern agreement ------
+cmp_grid <- function(src, v, lon.rng, lat.rng)
+  cmp.reg %>% filter(source == src, var == v) %>%
+    mutate(lon = round(lon / 0.5) * 0.5, lat = round(lat / 0.5) * 0.5) %>%
+    group_by(lon, lat) %>%
+    summarise(beta = mean(beta), qval = mean(qval), .groups = "drop") %>%
+    complete(lon = seq(lon.rng[1], lon.rng[2], by = 0.5),
+             lat = seq(lat.rng[1], lat.rng[2], by = 0.5))
+cmp.dom <- list(obs = list(lon = c(160, 250), lat = c(20, 66)),
+                mom6 = list(lon = c(160, 250), lat = c(20, 66)))
+cmp.pattern <- sapply(cmp.vars, function(v) {
+  j <- inner_join(cmp_grid("obs", v, cmp.dom$obs$lon, cmp.dom$obs$lat),
+                  cmp_grid("mom6", v, cmp.dom$obs$lon, cmp.dom$obs$lat),
+                  by = c("lon", "lat"), suffix = c(".obs", ".mom6")) %>%
+    filter(!is.na(beta.obs), !is.na(beta.mom6))
+  cor(j$beta.obs, j$beta.mom6)
+})
+cmp.summary <- cmp.reg %>% group_by(source, var) %>%
+  summarise(cells = n(), raw.p.05 = sum(pval <= 0.05), fdr.q.05 = sum(qval <= 0.05),
+            GOA.mean.beta = mean(beta[inpoly_vec(lon, lat, goa.poly$lon, goa.poly$lat)]),
+            EBS.mean.beta = mean(beta[inpoly_vec(lon, lat, ebs.poly$lon, ebs.poly$lat)]),
+            .groups = "drop") %>%
+  mutate(pattern.r.obs.mom6 = unname(cmp.pattern[var]))
+message("Obs vs MOM6, regressions on the AL indices (1994-2025 winters):")
+print(as.data.frame(mutate(cmp.summary, across(where(is.double), ~ round(.x, 3)))))
+write.csv(cmp.summary, "./Output/obs_vs_mom6_AL_regression_summary.csv", row.names = FALSE)
+
+# --- Six-panel figure -------------------------------------------------------------
+# Rows: the three regressions, each labelled at left and sharing one colour
+# scale; columns: observations, MOM6.
+cmp.lim <- list(
+  sst.ar1 = max(abs(filter(cmp.reg, var == "sst.ar1")$beta)),
+  mld     = as.numeric(quantile(abs(filter(cmp.reg, var == "mld")$beta), 0.98)),
+  mld.ar1 = max(abs(filter(cmp.reg, var == "mld.ar1")$beta)))
+cmp.fill <- list(sst.ar1 = expression(beta~"(AR(1) per SD)"), mld = expression(beta~"(m / hPa)"),
+                 mld.ar1 = expression(beta~"(AR(1) per SD)"))
+cmp.rows <- c(sst.ar1 = "SST AR(1) on\nAL SLP SD",
+              mld     = "MLD anomaly on\nAL SLP anomaly",
+              mld.ar1 = "MLD AR(1) on\nAL SLP SD")
+cmp.cols <- c(obs = "Observations", mom6 = "MOM6")
+cmp_map <- function(src, v, tag) {
+  d <- cmp.dom[[src]]
+  ps_regression_map(cmp_grid(src, v, d$lon, d$lat), fill.name = cmp.fill[[v]],
+                    col.lim = cmp.lim[[v]], lon.rng = d$lon, lat.rng = d$lat,
+                    label.size = 6 / .pt) +
+    labs(tag = tag) +
+    theme(plot.tag = element_text(size = 9, face = "bold"))
+}
+cmp_text <- function(txt, rot = 0, size = 10)
+  wrap_elements(full = grid::textGrob(txt, rot = rot, gp = grid::gpar(fontsize = size)))
+cmp_row <- function(v, tags)
+  (cmp_text(cmp.rows[[v]], rot = 90) | cmp_map("obs", v, tags[1]) | cmp_map("mom6", v, tags[2])) +
+  plot_layout(widths = c(0.12, 1, 1), guides = "collect") &
+  theme(legend.position = "bottom", legend.margin = margin(0, 0, 0, 0),
+        legend.box.spacing = unit(1, "mm"))
+cmp.header <- (plot_spacer() | cmp_text(cmp.cols[["obs"]]) | cmp_text(cmp.cols[["mom6"]])) +
+  plot_layout(widths = c(0.12, 1, 1))
+cmp.asp <- with(cmp.dom$obs, {
+  p <- cmp_map("obs", "sst.ar1", NULL)
+  diff(p$coordinates$limits$x) / diff(p$coordinates$limits$y)
+})
+cmp.map.h <- (grl.width.full - 0.4) / (2 + 0.12) / cmp.asp   # map height, inches
+p.cmp <- wrap_elements(full = cmp.header) /
+  wrap_elements(full = cmp_row("sst.ar1", c("(a)", "(b)"))) /
+  wrap_elements(full = cmp_row("mld",     c("(c)", "(d)"))) /
+  wrap_elements(full = cmp_row("mld.ar1", c("(e)", "(f)"))) +
+  plot_layout(heights = c(0.25, rep(cmp.map.h + 0.75, 3)))
+ggsave("./Figures/Obs_vs_MOM6_AL_regressions.png", plot = p.cmp,
+       width = grl.width.full, height = 0.25 + 3 * (cmp.map.h + 0.75), dpi = 400, bg = "white")
+message("Saved: Figures/Obs_vs_MOM6_AL_regressions.png")
+
+# ============================================================
+# SECTION 33: OBSERVATIONS vs MOM6 — TRENDS IN SST AND MLD AR(1)
+# ============================================================
+# Has persistence itself trended over the windows observations and MOM6
+# share, regardless of the AL? Per cell, the 15-yr rolling AR(1) of winter
+# SST and of winter MLD (windows ending 2008-2025) is regressed on time (OLS,
+# per decade), from Section 32's winter series: same months, anomalies,
+# detrending and complete winters, on the observed maps' domain (160-250E,
+# 20-66N).
+# Significance is a Monte Carlo test, not GLS. The 18 windows share 14 of
+# their 15 winters, a dependence AR(1) errors do not capture: simulated
+# without any trend, GLS with AR(1) errors gives p <= 0.05 for about half of
+# the cells. Instead each cell's trend is compared with the trends of 4999
+# surrogate series: stationary AR(1) with the cell's own 1994-2025 lag-1
+# autocorrelation, detrended and put through the same rolling AR(1) and fit.
+# Simulated the same way, this test holds its 5% level (slightly below it
+# for strongly persistent cells). Then Benjamini-Hochberg FDR per map and
+# the q <= 0.05 contour.
+# Requires Section 32 (and through it Sections 1, 4 and 5).
+
+trd.vars  <- c("sst.ar1.trend", "mld.ar1.trend")
+trd.cache <- "./Data/MOM6_NEP/obs_vs_mom6_AR1_trend_mc.rds"   # gitignored
+trd.x     <- (cmp.ends - min(cmp.ends)) / 10                    # decades
+
+# OLS slope of each row of R on x, over the row's windows in mask M; windows
+# of constant SST (held at the freezing point under sea ice) give no AR(1)
+trd_slope <- function(R, x, M) {
+  R[!M] <- 0
+  X  <- matrix(x, nrow(R), length(x), byrow = TRUE)
+  Xc <- (X - rowSums(X * M) / rowSums(M)) * M
+  b  <- rowSums(Xc * R) / rowSums(Xc^2)
+  b[rowSums(M) < 10] <- NA
+  b
+}
+# Trend in rolling AR(1) and its Monte Carlo p-value, per row of W (cells x
+# winters); the surrogates use each cell's observed windows
+trd_mc <- function(W, x, B = 4999, cores = max(1, parallel::detectCores() - 2)) {
+  R   <- roll_ar1_rows(W); M <- is.finite(R)
+  b   <- trd_slope(R, x, M)
+  phi <- pmin(pmax(roll_ar1_rows(W, ncol(W))[, 1], -0.95), 0.95)
+  phi[!is.finite(phi)] <- 0
+  reps <- split(seq_len(B), cut(seq_len(B), cores, labels = FALSE))
+  ex <- Reduce(`+`, parallel::mclapply(reps, function(r) {
+    n <- numeric(nrow(W))
+    for (k in r) {
+      S <- matrix(rnorm(length(W)), nrow(W))
+      S[, 1] <- S[, 1] / sqrt(1 - phi^2)
+      for (t in 2:ncol(W)) S[, t] <- phi * S[, t - 1] + S[, t]
+      n <- n + (abs(trd_slope(roll_ar1_rows(detrend_rows(S)), x, M)) >= abs(b))
+    }
+    n
+  }, mc.cores = cores, mc.set.seed = TRUE))
+  data.frame(beta = b, pval = (ex + 1) / (B + 1))
+}
+
+if (file.exists(trd.cache)) {
+  message("Loading cached AR(1) trends: ", trd.cache)
+  trd.reg <- readRDS(trd.cache)
+} else {
+  t0 <- Sys.time()
+  old.rng <- RNGkind("L'Ecuyer-CMRG")[1]; set.seed(33)
+  message("Trends in rolling AR(1), windows ending 2008-2025:")
+  trd.reg <- NULL
+  for (src in c("obs", "mom6")) for (v in trd.vars) {
+    inp <- cmp_input(src, v)
+    d   <- inp$lon >= 160 & inp$lon <= 250 & inp$lat >= 20 & inp$lat <= 66
+    w   <- cmp_winter(inp$m[d, , drop = FALSE], inp$dates)
+    trd.reg <- bind_rows(trd.reg,
+                         data.frame(source = src, var = v, lon = inp$lon[d][w$ok],
+                                    lat = inp$lat[d][w$ok], trd_mc(w$W, trd.x)))
+    message(sprintf("  %s %s: %d cells", src, v, sum(w$ok)))
+    rm(inp, w); gc()
+  }
+  RNGkind(old.rng)
+  trd.reg <- filter(trd.reg, !is.na(beta))
+  saveRDS(trd.reg, trd.cache, compress = "xz")
+  message(sprintf("Saved: %s (%.1f min)", trd.cache, as.numeric(Sys.time() - t0, units = "mins")))
+}
+trd.reg <- trd.reg %>%
+  group_by(source, var) %>%
+  mutate(qval = p.adjust(pval, method = "BH")) %>% ungroup()
+
+trd_grid <- function(src, v)
+  trd.reg %>% filter(source == src, var == v) %>%
+    mutate(lon = round(lon / 0.5) * 0.5, lat = round(lat / 0.5) * 0.5) %>%
+    group_by(lon, lat) %>%
+    summarise(beta = mean(beta), qval = mean(qval), .groups = "drop") %>%
+    complete(lon = seq(160, 250, by = 0.5), lat = seq(20, 66, by = 0.5))
+trd.pattern <- sapply(trd.vars, function(v) {
+  j <- inner_join(trd_grid("obs", v), trd_grid("mom6", v), by = c("lon", "lat"),
+                  suffix = c(".obs", ".mom6")) %>% filter(!is.na(beta.obs), !is.na(beta.mom6))
+  cor(j$beta.obs, j$beta.mom6)
+})
+trd.summary <- trd.reg %>% group_by(source, var) %>%
+  summarise(cells = n(), raw.p.05 = sum(pval <= 0.05), fdr.q.05 = sum(qval <= 0.05),
+            share.positive = mean(beta > 0),
+            GOA.mean.trend = mean(beta[inpoly_vec(lon, lat, goa.poly$lon, goa.poly$lat)]),
+            EBS.mean.trend = mean(beta[inpoly_vec(lon, lat, ebs.poly$lon, ebs.poly$lat)]),
+            .groups = "drop") %>%
+  mutate(pattern.r.obs.mom6 = unname(trd.pattern[var]))
+message("Trends in rolling AR(1) per decade, windows ending 2008-2025:")
+print(as.data.frame(mutate(trd.summary, across(where(is.double), ~ round(.x, 3)))))
+write.csv(trd.summary, "./Output/obs_vs_mom6_AR1_trend_summary.csv", row.names = FALSE)
+
+# --- Four-panel figure: rows SST and MLD AR(1) trend, columns obs and MOM6 ---
+# Colour limits shared across each row, max |trend| as for the AR(1) maps
+trd.lim  <- sapply(trd.vars, function(v) max(abs(filter(trd.reg, var == v)$beta)))
+trd.rows <- c(sst.ar1.trend = "Trend in\nSST AR(1)", mld.ar1.trend = "Trend in\nMLD AR(1)")
+trd_map <- function(src, v, tag)
+  ps_regression_map(trd_grid(src, v), fill.name = expression("AR(1) per decade"),
+                    col.lim = trd.lim[[v]], label.size = 6 / .pt) +
+    labs(tag = tag) + theme(plot.tag = element_text(size = 9, face = "bold"))
+trd_row <- function(v, tags)
+  (cmp_text(trd.rows[[v]], rot = 90) | trd_map("obs", v, tags[1]) | trd_map("mom6", v, tags[2])) +
+  plot_layout(widths = c(0.12, 1, 1), guides = "collect") &
+  theme(legend.position = "bottom", legend.margin = margin(0, 0, 0, 0),
+        legend.box.spacing = unit(1, "mm"))
+p.trd <- wrap_elements(full = cmp.header) /
+  wrap_elements(full = trd_row("sst.ar1.trend", c("(a)", "(b)"))) /
+  wrap_elements(full = trd_row("mld.ar1.trend", c("(c)", "(d)"))) +
+  plot_layout(heights = c(0.25, rep(cmp.map.h + 0.75, 2)))
+ggsave("./Figures/Obs_vs_MOM6_AR1_trends.png", plot = p.trd,
+       width = grl.width.full, height = 0.25 + 2 * (cmp.map.h + 0.75), dpi = 400, bg = "white")
+message("Saved: Figures/Obs_vs_MOM6_AR1_trends.png")
+
+# ============================================================
+# SECTION 34: NON-MLD MECHANISMS 1 — HEAT-FLUX FEEDBACK, AIR-SEA CONTRAST, WIND
+# ============================================================
+# If mixed-layer depth does not carry the link from AL SD to SST AR(1), the
+# surface heat budget must. In a Hasselmann model, SST AR(1) is set by the
+# damping rate alpha / (rho cp h), where alpha is the heat-flux feedback. A
+# louder AL scales the forcing but leaves AR(1) unchanged unless it also
+# weakens alpha, reddens the forcing or acts through a nonlinearity. In the
+# MOM6 budget (Section 30 and Section 35's flux/depth split), the GOA's gain
+# in persistence came mostly from weaker autumn-winter turbulent damping.
+# Test 1 asks whether that damping, and the processes that set it, vary with
+# AL SD and SST AR(1) in observations and in MOM6. Per 15-winter window
+# (windows ending 2008-2025, MOM6's span), for the GOA and EBS polygons:
+#   - alpha, the heat-flux feedback (W m-2 K-1), turbulent (latent +
+#     sensible) and radiative (net shortwave + longwave), by the lagged-
+#     covariance method (Frankignoul et al. 1998, J. Climate):
+#       alpha = -cov(Q(t), T(t-1)) / cov(T(t), T(t-1)),
+#     monthly anomalies, Q positive downward, flux months Nov-Mar with SST
+#     tau months earlier. With SST leading, the atmosphere's own noise drops
+#     out and what remains is the flux response to SST; positive = damping.
+#     That holds only if the atmospheric forcing has no memory beyond tau.
+#     Windows with a high AL SD have large winter-long AL anomalies, which
+#     persist across the months of a winter: the lag-1 autocorrelation of
+#     monthly AL anomalies pooled over a window's winters tracks AL SD
+#     (observed r = 0.87, 1965-2026; CESM1 controls 0.66-0.70, Section 36).
+#     So at tau = 1 the estimate is biased low exactly where AL SD is high.
+#     In the CESM1 controls the lag-1 alpha falls with AL SD but the lag-2
+#     and lag-3 alpha do not. So alpha is given for tau = 1, 2 and 3 months,
+#     and tau >= 2 is the test.
+#   - AL within-winter lag-1 r: the month-scale persistence of the AL, with
+#     the year-to-year variation excluded (Section 37's winter measure):
+#     per winter, the lag-1 autocorrelation of the Nov-Mar monthly AL
+#     anomalies (standardised by calendar month) after removing that
+#     winter's mean, averaged over the window's 15 winters. The pooled
+#     measure above is not used: its link to AL SD comes from the winter
+#     means, i.e. from AL SD itself.
+#   - air-sea contrast: slope of the (SST - 2 m air temperature) anomaly,
+#     and of the sea-air specific humidity difference, on the SST anomaly
+#     (Nov-Mar months). 1 = the air ignores the ocean; 0 = the air follows it
+#     fully, and the turbulent flux stops damping (reduced thermal damping;
+#     Barsugli & Battisti 1998, JAS).
+#   - wind: Nov-Mar mean 10 m wind speed, which alpha scales with in the
+#     bulk formulae, and its within-month SD from 6-hourly winds. Wind-speed
+#     fluctuations act as multiplicative noise, which lowers the effective
+#     damping (Sardeshmukh & Sura 2009, J. Climate).
+# Observations: ERA5 fields (NCAR GDEX's copy, downloads.R Section 14) and
+# ERA5 SST. MOM6: the hindcast's SST and fluxes (downloads.R Section 8); its
+# air temperature, humidity and wind are ERA5's, which force it, so the contrast
+# and wind series are ERA5's only.
+# Monthly anomalies: the period's monthly climatology removed, then a linear
+# detrend (as in Section 32). Each window series is correlated with AL SD
+# (Fig. 4's complete-winter series) and with the same source's SST AR(1).
+# p-values for AL SD come from 9999 permutations of the 32 winter AL values
+# (the AL is close to white noise, lag-1 r = 0.07): each permutation's
+# rolling SD is correlated with the observed series, which keeps that
+# series' own smoothness, so overlapping windows are accounted for (unlike
+# GLS, Section 33). Correlations with SST AR(1) are descriptive.
+# Requires Sections 1, 5, 21, 25 and 29.
+
+nm.period <- c(1993L, 2025L)                     # MOM6's span
+nm.ends   <- (nm.period[1] + 15L):nm.period[2]   # windows of 15 winters: 2008-2025
+nm.winmo  <- c(11, 12, 1, 2, 3)
+qsat_gkg  <- function(t.c, p = 1013.25) {        # saturation specific humidity, g/kg
+  e <- 6.112 * exp(17.67 * t.c / (t.c + 243.5))
+  1000 * 0.622 * e / (p - 0.378 * e)
+}
+
+# --- ERA5 polygon means, 1979-2025 ---------------------------------------------
+# From NCAR GDEX's copy of ERA5 on the 0.5-deg GOA/EBS box (downloads.R
+# Section 14; Section 11 would give the same fields from the CDS back to
+# 1950). Ocean cells (sea-ice cover is defined over the ocean only),
+# area-weighted. SST per cell from the ERA5 SST file (Section 21's source),
+# for the humidity difference.
+era5f.cache <- "./Output/ERA5_GOA_EBS_surface_monthly.csv"
+era5f.gdex  <- "./Data/ERA5_NP_fields/era5_gdex_GOA_EBS_monthly_1979_2025.rds"
+if (file.exists(era5f.cache)) {
+  message("Loading cached ERA5 GOA/EBS surface fields: ", era5f.cache)
+  era5f.monthly <- read.csv(era5f.cache)
+} else {
+  gx <- readRDS(era5f.gdex)
+  ym <- data.frame(year = as.integer(substr(gx$ym, 1, 4)), month = as.integer(substr(gx$ym, 5, 6)))
+  ocean <- !is.na(gx$x$ci[, 1])
+  k.f <- list(GOA = ocean & inpoly_vec(gx$lon, gx$lat, goa.poly$lon, goa.poly$lat),
+              EBS = ocean & inpoly_vec(gx$lon, gx$lat, ebs.poly$lon, ebs.poly$lat))
+  w.f <- cos(gx$lat * pi / 180)
+  # SST on the same cells and months (the 0.5-deg points lie on ERA5's
+  # 0.25-deg grid)
+  nc.s  <- nc_open("./Data/era5_sst_NP_1950_2026.nc")
+  lon.s <- to360(as.vector(ncvar_get(nc.s, "longitude"))); lat.s <- as.vector(ncvar_get(nc.s, "latitude"))
+  t.s   <- format(as.Date(as.POSIXct(ncvar_get(nc.s, "valid_time"), origin = "1970-01-01", tz = "UTC")), "%Y%m")
+  g.s   <- expand.grid(lon = lon.s, lat = lat.s)
+  sst.s <- matrix(ncvar_get(nc.s, "sst"), ncol = length(t.s)); nc_close(nc.s)
+  row.s <- match(paste(gx$lon, gx$lat), paste(g.s$lon, g.s$lat)); col.s <- match(gx$ym, t.s)
+  stopifnot(!anyNA(row.s[ocean]), !anyNA(col.s))
+  sst.c <- sst.s[row.s, col.s] - 273.15; rm(sst.s); gc()
+  # Cells where ERA5 SST is missing in some month drop out of every field, so
+  # all series share their cells
+  okc <- rowSums(is.na(sst.c)) == 0 & rowSums(is.na(gx$x$ci)) == 0
+  k.f <- lapply(k.f, function(k) k & okc)
+  stopifnot(sum(k.f$GOA) > 50, sum(k.f$EBS) > 50)
+  dq <- 0.98 * qsat_gkg(sst.c) - qsat_gkg(gx$x$d2m - 273.15)
+  era5f.monthly <- bind_rows(lapply(names(k.f), function(reg) {
+    kk <- k.f[[reg]]; ww <- w.f[kk]
+    rm1 <- function(m) colSums(m[kk, , drop = FALSE] * ww) / sum(ww)
+    data.frame(region = reg, ym,
+               sst = rm1(sst.c), lh = rm1(gx$x$lh), sh = rm1(gx$x$sh),     # W m-2, positive down
+               sw = rm1(gx$x$sw), lw = rm1(gx$x$lw), t2m = rm1(gx$x$t2m) - 273.15, dq = rm1(dq),
+               wind = rm1(gx$x$si10), ice = rm1(gx$x$ci), n.cells = sum(kk))
+  }))
+  write.csv(era5f.monthly, era5f.cache, row.names = FALSE)
+  message("Saved: ", era5f.cache)
+  rm(gx, sst.c, dq); gc()
+}
+# The polygon SST should be Fig. 2's (Section 21), up to the ocean mask
+era5f.check <- era5f.monthly %>%
+  inner_join(pivot_longer(fig2.monthly, c(GOA, EBS), names_to = "region", values_to = "fig2"),
+             by = c("region", "year", "month")) %>%
+  group_by(region) %>% summarise(r = cor(sst, fig2), max.diff = max(abs(sst - fig2)), .groups = "drop")
+message("ERA5 polygon SST vs Fig. 2's:"); print(as.data.frame(era5f.check))
+
+# --- MOM6 polygon means of the hindcast's surface fluxes and sea ice ----------
+mom6f.cache <- "./Output/MOM6_NEP_hindcast_GOA_EBS_fluxes_monthly.csv"
+mom6f.vars  <- c("tos", "hflso", "hfsso", "rsntds", "rlntds", "hfds", "siconc")
+if (file.exists(mom6f.cache)) {
+  message("Loading cached MOM6 GOA/EBS surface fluxes: ", mom6f.cache)
+  mom6f.monthly <- read.csv(mom6f.cache)
+} else {
+  mf <- function(v) sprintf("./Data/MOM6_NEP/%s.nep.full.hcast.monthly.regrid.r20260701.199301-202512.nc", v)
+  nc <- nc_open(mf("tos"))
+  g.m  <- expand.grid(lon = as.vector(ncvar_get(nc, "lon")), lat = as.vector(ncvar_get(nc, "lat")))
+  dt.m <- as.Date("1993-01-01") + as.vector(ncvar_get(nc, "time")); nc_close(nc)
+  k.m  <- list(GOA = inpoly_vec(g.m$lon, g.m$lat, goa.poly$lon, goa.poly$lat),
+               EBS = inpoly_vec(g.m$lon, g.m$lat, ebs.poly$lon, ebs.poly$lat))
+  k.any <- k.m$GOA | k.m$EBS
+  x <- lapply(setNames(mom6f.vars, mom6f.vars), function(v) {
+    nc <- nc_open(mf(v)); on.exit(nc_close(nc))
+    matrix(ncvar_get(nc, v), ncol = length(dt.m))[k.any, ]
+  })
+  # Cells with every month of every variable (siconc is 0 in open water)
+  okc <- Reduce(`&`, lapply(x, function(m) rowSums(is.na(m)) == 0))
+  w.m <- cos(g.m$lat[k.any] * pi / 180)
+  mom6f.monthly <- bind_rows(lapply(names(k.m), function(reg) {
+    kk <- k.m[[reg]][k.any] & okc; ww <- w.m[kk]
+    out <- data.frame(region = reg, year = as.integer(format(dt.m, "%Y")),
+                      month = as.integer(format(dt.m, "%m")))
+    for (v in mom6f.vars) out[[v]] <- colSums(x[[v]][kk, , drop = FALSE] * ww) / sum(ww)
+    out$n.cells <- sum(kk)
+    out
+  })) %>%
+    transmute(region, year, month, sst = tos, lh = hflso, sh = hfsso, sw = rsntds, lw = rlntds,
+              other = hfds - hflso - hfsso - rsntds - rlntds, ice = siconc, n.cells)   # siconc is 0-1
+  write.csv(mom6f.monthly, mom6f.cache, row.names = FALSE)
+  message("Saved: ", mom6f.cache)
+  rm(x); gc()
+}
+
+# --- Window metrics --------------------------------------------------------------
+# Monthly anomalies over the period: monthly climatology out, then a linear
+# detrend; d holds one region's consecutive months
+nm_anom <- function(d, cols, period = nm.period) {
+  d <- d %>% filter(year >= period[1], year <= period[2]) %>% arrange(year, month)
+  stopifnot(all(diff(d$year * 12 + d$month) == 1))      # consecutive months
+  for (cl in cols) {                                    # NA months stay NA
+    x <- d[[cl]] - ave(d[[cl]], d$month, FUN = function(z) mean(z, na.rm = TRUE))
+    d[[cl]] <- as.numeric(residuals(lm(x ~ seq_along(x), na.action = na.exclude)))
+  }
+  d$win <- ifelse(d$month %in% c(11, 12), d$year + 1L, d$year)
+  d
+}
+# Rows of the window's Nov-Mar months (complete winters only)
+nm_rows <- function(a, e, lag = 0) {
+  k <- which(a$month %in% nm.winmo & a$win >= e - 14 & a$win <= e)
+  k[k > lag]
+}
+nm_alpha <- function(a, q, e, lag = 1) {
+  k <- nm_rows(a, e, lag)
+  -cov(a[[q]][k], a$sst[k - lag]) / cov(a$sst[k], a$sst[k - lag])
+}
+# AL within-winter lag-1 r, per winter (Section 37's winter measure), from
+# Section 5's monthly AL anomaly standardised by calendar month
+nm.al.winter <- al.monthly %>%
+  arrange(year, month) %>%
+  mutate(z = SLP / ave(SLP, month, FUN = sd)) %>%
+  filter(month %in% nm.winmo) %>%
+  mutate(win = ifelse(month %in% c(11, 12), year + 1L, year)) %>%
+  group_by(win) %>%
+  filter(n() == 5) %>%
+  summarise(r1 = { x <- z - mean(z); sum(x[-5] * x[-1]) / sum(x^2) }, .groups = "drop")
+nm_al_acf <- function(e) {                 # window mean of the winters' values
+  r <- nm.al.winter$r1[nm.al.winter$win >= e - 14 & nm.al.winter$win <= e]
+  stopifnot(length(r) == 15)
+  mean(r)
+}
+nm_slope <- function(a, y, e) { k <- nm_rows(a, e); cov(a[[y]][k], a$sst[k]) / var(a$sst[k]) }
+nm_ar1 <- function(d, ends = nm.ends, W = 15) {     # winter SST AR(1), as Section 29; W-winter windows
+  w <- d %>% mutate(win = ifelse(month %in% c(11, 12), year + 1L, year)) %>%
+    filter(month %in% nm.winmo) %>% group_by(win) %>% filter(n() == 5) %>%
+    summarise(sst = mean(sst), .groups = "drop") %>%
+    filter(win >= min(ends) - (W - 1), win <= max(ends))
+  stopifnot(identical(w$win, as.integer((min(ends) - (W - 1)):max(ends))))
+  roll_ar1_right(detrend_lin(w$sst), width = W)[w$win %in% ends]
+}
+
+# 6-hourly wind: region means of the within-month SD (downloads.R Section 14,
+# as Section 12), on the same 0.5-deg cells as the monthly fields
+wind6 <- readRDS("./Data/ERA5_NP_fields/era5_gdex_wind6h_GOA_EBS_1993_2025.rds")
+wind6.ocean <- with(readRDS(era5f.gdex), !is.na(x$ci[match(paste(wind6$lon, wind6$lat), paste(lon, lat)), 1]))
+wind6.ym <- data.frame(year = as.integer(substr(wind6$ym, 1, 4)), month = as.integer(substr(wind6$ym, 5, 6)))
+wind6.reg <- bind_rows(lapply(c("GOA", "EBS"), function(reg) {
+  poly <- if (reg == "GOA") goa.poly else ebs.poly
+  k  <- wind6.ocean & inpoly_vec(wind6$lon, wind6$lat, poly$lon, poly$lat) & rowSums(is.na(wind6$sd)) == 0
+  ww <- cos(wind6$lat[k] * pi / 180)
+  data.frame(region = reg, wind6.ym,
+             wind.sd = colSums(wind6$sd[k, , drop = FALSE] * ww) / sum(ww), n.cells = sum(k))
+}))
+
+nm.win <- bind_rows(lapply(c("GOA", "EBS"), function(reg) {
+  e5 <- filter(era5f.monthly, region == reg) %>%
+    mutate(turb = lh + sh, rad = sw + lw, dT = sst - t2m)
+  m6 <- filter(mom6f.monthly, region == reg) %>% mutate(turb = lh + sh, rad = sw + lw)
+  a5 <- nm_anom(e5, c("sst", "turb", "rad", "dT", "dq"))
+  a6 <- nm_anom(m6, c("sst", "turb", "rad"))
+  ws <- filter(wind6.reg, region == reg) %>%
+    mutate(win = ifelse(month %in% c(11, 12), year + 1L, year)) %>%
+    filter(month %in% nm.winmo) %>% group_by(win) %>% filter(n() == 5) %>%
+    summarise(wind.sd = mean(wind.sd), .groups = "drop")
+  wm <- e5 %>% mutate(win = ifelse(month %in% c(11, 12), year + 1L, year)) %>%
+    filter(month %in% nm.winmo) %>% group_by(win) %>% filter(n() == 5) %>%
+    summarise(wind = mean(wind), .groups = "drop")
+  bind_rows(
+    data.frame(source = "ERA5", region = reg, end = nm.ends,
+               ar1 = nm_ar1(filter(e5, year <= nm.period[2])),
+               AL.acf     = sapply(nm.ends, nm_al_acf),
+               alpha.turb = sapply(nm.ends, nm_alpha, a = a5, q = "turb"),
+               alpha.turb.lag2 = sapply(nm.ends, nm_alpha, a = a5, q = "turb", lag = 2),
+               alpha.turb.lag3 = sapply(nm.ends, nm_alpha, a = a5, q = "turb", lag = 3),
+               alpha.rad  = sapply(nm.ends, nm_alpha, a = a5, q = "rad"),
+               alpha.rad.lag2 = sapply(nm.ends, nm_alpha, a = a5, q = "rad", lag = 2),
+               gamma.T    = sapply(nm.ends, nm_slope, a = a5, y = "dT"),
+               gamma.q    = sapply(nm.ends, nm_slope, a = a5, y = "dq"),
+               wind.mean  = sapply(nm.ends, function(e) mean(wm$wind[wm$win >= e - 14 & wm$win <= e])),
+               wind.sd    = sapply(nm.ends, function(e) mean(ws$wind.sd[ws$win >= e - 14 & ws$win <= e]))),
+    data.frame(source = "MOM6", region = reg, end = nm.ends,
+               ar1 = nm_ar1(m6),
+               alpha.turb = sapply(nm.ends, nm_alpha, a = a6, q = "turb"),
+               alpha.turb.lag2 = sapply(nm.ends, nm_alpha, a = a6, q = "turb", lag = 2),
+               alpha.turb.lag3 = sapply(nm.ends, nm_alpha, a = a6, q = "turb", lag = 3),
+               alpha.rad  = sapply(nm.ends, nm_alpha, a = a6, q = "rad"),
+               alpha.rad.lag2 = sapply(nm.ends, nm_alpha, a = a6, q = "rad", lag = 2)))
+})) %>%
+  left_join(transmute(fig4.al, end = year, AL.sd), by = "end")
+# SST AR(1) here should be Section 29's
+nm.ar1.check <- nm.win %>%
+  inner_join(transmute(mom6.ar1, region, end = year, s29.obs = obs.sst, s29.mom6 = mom6.sst),
+             by = c("region", "end")) %>%
+  summarise(max.diff.ERA5 = max(abs(ar1 - s29.obs)[source == "ERA5"]),
+            max.diff.MOM6 = max(abs(ar1 - s29.mom6)[source == "MOM6"]))
+message("Window SST AR(1) vs Section 29's (ERA5 uses its own polygon mean):"); print(nm.ar1.check)
+
+# --- Correlations: with AL SD (permutation p) and with SST AR(1) -------------------
+# Permutations of the winter AL series behind the windows
+nm_perm_sd <- function(ends, B = 9999, seed = 34, W = 15) {   # W-winter rolling SD
+  al.w <- fig4.al$SLP[match((min(ends) - (W - 1)):max(ends), fig4.al$year)]
+  stopifnot(!anyNA(al.w))
+  set.seed(seed)
+  sd.obs <- roll_sd(al.w, width = W)[-(1:(W - 1))]
+  list(obs = sd.obs, perm = replicate(B, roll_sd(sample(al.w), width = W)[-(1:(W - 1))]))
+}
+nm.perm <- nm_perm_sd(nm.ends)
+stopifnot(isTRUE(all.equal(cor(nm.perm$obs, fig4.al$AL.sd[match(nm.ends, fig4.al$year)]), 1)))
+nm_cor <- function(d, perm) {
+  long <- d %>% pivot_longer(-c(source, region, end, AL.sd, ar1), names_to = "metric") %>%
+    filter(!is.na(value))
+  bind_rows(lapply(split(long, list(long$source, long$region, long$metric), drop = TRUE), function(x) {
+    x <- arrange(x, end)
+    stopifnot(identical(x$end, d$end[d$source == x$source[1] & d$region == x$region[1]]))
+    r  <- cor(x$value, perm$obs)
+    rp <- cor(x$value, perm$perm)
+    data.frame(source = x$source[1], region = x$region[1], metric = x$metric[1],
+               r.AL.sd = r, p.AL.sd = (1 + sum(abs(rp) >= abs(r))) / (1 + length(rp)),
+               r.SST.ar1 = cor(x$value, x$ar1),
+               first = x$value[1], last = x$value[nrow(x)], n.windows = nrow(x))
+  }))
+}
+nm.cor <- nm_cor(nm.win, nm.perm)
+# SST AR(1) itself vs AL SD, for reference
+nm.cor <- bind_rows(nm.cor, nm.win %>% group_by(source, region) %>% arrange(end, .by_group = TRUE) %>%
+  summarise(metric = "SST AR(1)", r.AL.sd = cor(ar1, nm.perm$obs),
+            p.AL.sd = (1 + sum(abs(cor(ar1, nm.perm$perm)) >= abs(r.AL.sd))) / (1 + ncol(nm.perm$perm)),
+            r.SST.ar1 = 1, first = first(ar1), last = last(ar1), n.windows = n(), .groups = "drop"))
+message("Test 1, windows ending 2008-2025: correlations with AL SD and SST AR(1)")
+print(as.data.frame(mutate(arrange(nm.cor, metric, region, source), across(where(is.double), ~ round(.x, 3)))))
+write.csv(nm.win, "./Output/nonMLD_test1_window_metrics_1993_2025.csv", row.names = FALSE)
+write.csv(nm.cor, "./Output/nonMLD_test1_correlations_1993_2025.csv", row.names = FALSE)
+
+# --- Figure: the window series, GOA and EBS -----------------------------------------
+# Observations black, MOM6 in the region colour (as Section 29); AL SD on top.
+nm.labels <- c(AL.sd = "AL SLP SD\n(z-scored)", AL.acf = "AL within-\nwinter lag-1 r",
+               ar1 = "SST AR(1)",
+               alpha.turb = "Turbulent α, lag 1\n(W m⁻² K⁻¹)",
+               alpha.turb.lag2 = "Turbulent α, lag 2\n(W m⁻² K⁻¹)",
+               alpha.rad.lag2  = "Radiative α, lag 2\n(W m⁻² K⁻¹)",
+               gamma.T    = "Sea-air ΔT\nper K of SST",
+               gamma.q    = "Sea-air Δq\n(g kg⁻¹)\nper K of SST",
+               wind.mean  = "Wind speed\n(m s⁻¹)",
+               wind.sd    = "Within-month\nwind SD\n(m s⁻¹)")
+nm.regions <- c(GOA = "Gulf of Alaska", EBS = "Eastern Bering Sea")
+nm_plot_data <- function(win, labels) {
+  long <- win %>% pivot_longer(-c(source, region, end), names_to = "metric") %>%
+    filter(!is.na(value), metric %in% names(labels), metric != "AL.sd") %>%
+    mutate(key = ifelse(source == "MOM6", paste0("MOM6.", region), source))
+  al <- win %>% filter(source == "ERA5") %>% distinct(region, end, AL.sd) %>%
+    transmute(source = "AL", region, end, metric = "AL.sd", value = AL.sd, key = "AL")
+  bind_rows(al, long) %>%
+    mutate(metric = factor(labels[metric], levels = labels),
+           region = factor(nm.regions[region], levels = nm.regions))
+}
+nm_plot <- function(d, x.breaks) {
+  ggplot(d, aes(x = end, y = value, colour = key)) +
+    geom_line(aes(linetype = key == "AL"), linewidth = 0.45) +
+    geom_point(size = 0.6) +
+    facet_grid(metric ~ region, scales = "free_y", switch = "y") +
+    scale_colour_manual(values = c(AL = "grey40", ERA5 = "black", MOM6.GOA = area.colors[["GOA"]],
+                                   MOM6.EBS = area.colors[["EBS"]]),
+                        breaks = c("ERA5", "MOM6.GOA", "MOM6.EBS"),
+                        labels = c("Observations (ERA5)", "MOM6 hindcast, GOA", "MOM6 hindcast, EBS"),
+                        name = NULL) +
+    scale_linetype_manual(values = c(`TRUE` = "dashed", `FALSE` = "solid"), guide = "none") +
+    scale_x_continuous(breaks = x.breaks) +
+    labs(x = "Last winter of the 15-winter window", y = NULL) +
+    theme_grl() +
+    theme(strip.placement = "outside", strip.background.y = element_blank(),
+          strip.text.y.left = element_text(angle = 90, size = 7), legend.position = "bottom",
+          legend.margin = margin(0, 0, 0, 0), legend.box.spacing = unit(1, "mm"))
+}
+p.nm <- nm_plot(nm_plot_data(nm.win, nm.labels), seq(2008, 2024, 4))
+ggsave("./Figures/NonMLD_test1_flux_feedback_1993_2025.png", plot = p.nm,
+       width = grl.width.full * 0.75, height = 9.4, dpi = 400, bg = "white")
+message("Saved: Figures/NonMLD_test1_flux_feedback_1993_2025.png")
+
+# ============================================================
+# SECTION 35: NON-MLD MECHANISMS 2 — RADIATION, SEA ICE AND THE MOM6 BUDGET
+# ============================================================
+# Test 2. In the MOM6 budget (Section 30) the EBS's whole gain in
+# persistence came in Mar-Aug, in the non-turbulent part of the surface
+# heating. Three parts, for the GOA and EBS, windows of 15 winters ending
+# 2008-2025 with 14 consecutive pairs of winters each (as Section 30):
+#  (a) MOM6 budget. Section 30's surface heating F = Q dt / (rho cp h) is
+#      split exactly into flux parts Q_k' dt / (rho cp h), one per component
+#      k -- turbulent (latent + sensible), net shortwave, net longwave and
+#      other (hfds minus those: ice-ocean heat exchange, frazil, and the heat
+#      of precipitation and runoff) -- and a depth part
+#      Qc dt / (rho cp) (1/h - 1/hc): the depth anomaly acting on the normal
+#      seasonal flux, which is how a mixed-layer-depth mechanism would show.
+#      Q' is the anomaly from the monthly climatology Qc, hc the climatology
+#      of h; the remaining Qc dt / (rho cp hc) is the same every year (up to
+#      leap days) and drops out of the regressions. Then Section 30's
+#      winter-to-winter regressions, with E = dT - F the residual.
+#  (b) Flux response to last winter's SST anomaly, W m-2 K-1, in
+#      observations (ERA5) and MOM6 alike: the mean Mar-Aug and Sep-Feb flux
+#      anomaly after winter w, regressed on winter w's SST anomaly. Positive
+#      = the flux rebuilds the anomaly (persistence), negative = it damps it.
+#      This is Section 30's b_F in flux units, without dividing by h.
+#  (c) Sea ice: the Mar-May ice fraction anomaly regressed on the winter's
+#      SST anomaly, and the Mar-Aug shortwave anomaly on that ice anomaly.
+#      Ice clamps SST at freezing, blocks spring shortwave and takes up melt
+#      heat, so fewer icy winters can remove a reset of SST memory.
+# Anomalies as in Section 34 (period climatology, linear detrend). Window
+# series are correlated with AL SD (permutation p, Section 34) and SST AR(1).
+# Requires Sections 1, 29, 30 and 34.
+
+# --- (a) MOM6 budget, flux parts and depth part ----------------------------------
+mlp.cache <- "./Output/MOM6_NEP_hindcast_GOA_EBS_ml_budget_parts_monthly.csv"
+mlp.parts <- c("turb.flux", "sw.flux", "lw.flux", "other.flux", "depth")
+if (file.exists(mlp.cache)) {
+  message("Loading cached MOM6 budget parts: ", mlp.cache)
+  mlp.monthly <- read.csv(mlp.cache)
+} else {
+  mf <- function(v) sprintf("./Data/MOM6_NEP/%s.nep.full.hcast.monthly.regrid.r20260701.199301-202512.nc", v)
+  nc <- nc_open(mf("tos"))
+  lon.b <- as.vector(ncvar_get(nc, "lon")); lat.b <- as.vector(ncvar_get(nc, "lat"))
+  dt.b  <- as.Date("1993-01-01") + as.vector(ncvar_get(nc, "time")); nc_close(nc)
+  bi <- which(lon.b >= 182 & lon.b <= 235); bj <- which(lat.b >= 49 & lat.b <= 66)   # as Section 30
+  g.b <- expand.grid(lon = lon.b[bi], lat = lat.b[bj])
+  read_box <- function(v) {
+    nc <- nc_open(mf(v)); on.exit(nc_close(nc))
+    matrix(ncvar_get(nc, v, start = c(min(bi), min(bj), 1), count = c(length(bi), length(bj), -1)),
+           ncol = length(dt.b))
+  }
+  T.b <- read_box("tos"); h.b <- read_box("MLD_003"); Q.b <- read_box("hfds")
+  Qk <- list(turb = read_box("hflso") + read_box("hfsso"), sw = read_box("rsntds"), lw = read_box("rlntds"))
+  Qk$other <- Q.b - Qk$turb - Qk$sw - Qk$lw
+  n.b   <- length(dt.b)
+  days  <- as.numeric(diff(seq(as.Date(format(dt.b[1], "%Y-%m-01")), by = "month", length.out = n.b + 1)))
+  dtsec <- (days[-n.b] + days[-1]) / 2 * 86400
+  pair  <- function(m) (m[, -n.b, drop = FALSE] + m[, -1, drop = FALSE]) / 2
+  mo    <- as.integer(format(dt.b[-1], "%m"))                 # month each increment ends
+  clim  <- function(m) { for (k in 1:12) { j <- mo == k; m[, j] <- rowMeans(m[, j, drop = FALSE]) }; m }
+  hm <- pair(h.b); hc <- clim(hm); Qm <- pair(Q.b)
+  heat <- function(q, h) sweep(q, 2, dtsec, "*") / (ml.rho * ml.cp * h)
+  parts <- c(list(F = heat(Qm, hm)),
+             setNames(lapply(Qk, function(q) { q <- pair(q); heat(q - clim(q), hm) }), paste0(names(Qk), ".flux")),
+             list(depth = heat(clim(Qm), hm) - heat(clim(Qm), hc)))
+  dT.b <- T.b[, -1] - T.b[, -n.b]
+  ok.b <- rowSums(is.na(T.b) | is.na(h.b) | is.na(Q.b) | Reduce(`|`, lapply(Qk, is.na))) == 0
+  w.b  <- cos(g.b$lat * pi / 180)
+  mlp.monthly <- bind_rows(lapply(c("GOA", "EBS"), function(reg) {
+    poly <- if (reg == "GOA") goa.poly else ebs.poly
+    k <- ok.b & inpoly_vec(g.b$lon, g.b$lat, poly$lon, poly$lat)
+    wm <- function(m) colSums(m[k, , drop = FALSE] * w.b[k]) / sum(w.b[k])
+    out <- data.frame(region = reg, year = as.integer(format(dt.b, "%Y")),
+                      month = as.integer(format(dt.b, "%m")), T = wm(T.b), dT = c(NA, wm(dT.b)))
+    for (p in names(parts)) out[[p]] <- c(NA, wm(parts[[p]]))
+    out$n.cells <- sum(k)
+    out
+  }))
+  write.csv(mlp.monthly, mlp.cache, row.names = FALSE)
+  message("Saved: ", mlp.cache)
+  rm(T.b, h.b, Q.b, Qk, parts, hm, hc, Qm, dT.b); gc()
+}
+# F should be Section 30's, and the parts should add up to it (up to the
+# constant, which is the same every year apart from leap days)
+mlp.check <- mlp.monthly %>%
+  inner_join(select(ml.monthly, region, year, month, F30 = F), by = c("region", "year", "month")) %>%
+  summarise(max.diff.F = max(abs(F - F30), na.rm = TRUE))
+message("MOM6 budget parts: max |F - Section 30's F| = ", signif(mlp.check$max.diff.F, 3))
+
+# Section 30's winter-to-winter decomposition, for any set of columns
+mlp_decompose <- function(d, cols) {
+  d <- arrange(d, year, month)
+  idx <- function(y, m) which(d$year == y & d$month == m)
+  win.months <- list(c(-1, 11), c(-1, 12), c(0, 1), c(0, 2), c(0, 3))
+  years <- (min(d$year) + 1):max(d$year)
+  years <- years[sapply(years, function(y) all(sapply(win.months, function(wm) length(idx(y + wm[1], wm[2])) == 1)))]
+  out <- data.frame(year = years,
+                    T = sapply(years, function(y) mean(sapply(win.months, function(wm) d$T[idx(y + wm[1], wm[2])]))))
+  for (sn in names(ml.seasons)) for (cl in cols)
+    out[[paste(cl, sn, sep = ".")]] <- c(NA, sapply(years[-1], function(y) mean(sapply(win.months, function(wm) {
+      i <- idx(y + wm[1], wm[2]); j <- (i - 11):i
+      sum(d[[cl]][j] * (d$month[j] %in% ml.seasons[[sn]]))
+    }))))
+  out
+}
+mlp_coefs <- function(w) {
+  w <- w %>% mutate(Tprev = lag(Td)) %>% filter(!is.na(Tprev))
+  b <- function(x) cov(x, w$Tprev) / var(w$Tprev)
+  cols <- grep("\\.(SepFeb|MarAug)$", names(w), value = TRUE)
+  as.data.frame(c(list(phi = b(w$Td)), setNames(lapply(cols, function(cl) b(w[[cl]])), cols)))
+}
+mlp.cols <- c("dT", "F", "E", mlp.parts)
+mlp.winter <- bind_rows(lapply(split(mlp.monthly, mlp.monthly$region), function(d)
+  cbind(region = d$region[1], mlp_decompose(mutate(d, E = dT - F), mlp.cols)))) %>%
+  group_by(region) %>% mutate(Td = detrend_lin(T)) %>% ungroup()
+mlp.roll <- bind_rows(lapply(split(mlp.winter, mlp.winter$region), function(w)
+  bind_rows(lapply(nm.ends, function(e)
+    cbind(region = w$region[1], end = e, mlp_coefs(filter(w, year >= e - 14, year <= e)))))))
+# Exactness: phi = 1 + seasons; season = F + E; F = flux parts + depth (the
+# constant contributes ~0)
+for (sn in names(ml.seasons)) {
+  stopifnot(isTRUE(all.equal(mlp.roll[[paste0("dT.", sn)]], mlp.roll[[paste0("F.", sn)]] + mlp.roll[[paste0("E.", sn)]])))
+  stopifnot(max(abs(mlp.roll[[paste0("F.", sn)]] - rowSums(mlp.roll[, paste0(mlp.parts, ".", sn)]))) < 0.01)
+}
+stopifnot(isTRUE(all.equal(mlp.roll$phi, 1 + mlp.roll$dT.SepFeb + mlp.roll$dT.MarAug)))
+mlp.table <- mlp.roll %>% filter(end %in% range(nm.ends)) %>%
+  pivot_longer(-c(region, end), names_to = "term") %>%
+  pivot_wider(names_from = end, names_prefix = "window.", values_from = value) %>%
+  mutate(change = .data[[paste0("window.", max(nm.ends))]] - .data[[paste0("window.", min(nm.ends))]])
+message("MOM6 budget, flux parts and depth part (b, per K of last winter's anomaly):")
+print(as.data.frame(mutate(mlp.table, across(where(is.double), ~ round(.x, 2)))))
+write.csv(mlp.roll, "./Output/MOM6_NEP_ml_budget_parts_persistence.csv", row.names = FALSE)
+
+# --- (b, c) Flux and sea-ice response to last winter's SST anomaly, ERA5 and MOM6 ----
+fr.comps <- c("turb", "sw", "lw")
+# Winter SST anomaly T (Nov-Mar mean of the monthly anomalies) for winters
+# w, the mean flux anomaly over Mar-Aug of year w and over Sep w - Feb w+1,
+# and the Mar-May ice anomaly of year w
+fr_seasonal <- function(d, comps = fr.comps, period = nm.period) {
+  a <- nm_anom(d, c("sst", comps, "ice"), period)
+  yrs <- (period[1] + 1L):period[2]
+  mm <- function(cl, w, m.w, m.w1 = integer(0))         # months missing from the source are skipped
+    mean(c(a[[cl]][a$year == w & a$month %in% m.w], a[[cl]][a$year == w + 1 & a$month %in% m.w1]), na.rm = TRUE)
+  out <- data.frame(win = yrs, T = sapply(yrs, function(w) mean(a$sst[a$win == w & a$month %in% nm.winmo])))
+  for (cl in comps) {
+    out[[paste0(cl, ".MarAug")]] <- sapply(yrs, function(w) mm(cl, w, 3:8))
+    out[[paste0(cl, ".SepFeb")]] <- sapply(yrs, function(w) if (w == period[2]) NA else mm(cl, w, 9:12, 1:2))
+  }
+  out$ice.MarMay <- sapply(yrs, function(w) mm("ice", w, 3:5))
+  out
+}
+# Per window ending e: the 14 winters w = e-14 .. e-1 whose following
+# seasons fall before winter e, as Section 30's pairs (W - 1 winters for a
+# W-winter window)
+fr_window <- function(s, d.raw, e, W = 15) {
+  w <- filter(s, win >= e - (W - 1), win <= e - 1)
+  b <- function(y, x = w$T) cov(y, x) / var(x)
+  out <- list(end = e)
+  for (cl in grep("\\.(MarAug|SepFeb)$", names(w), value = TRUE)) out[[paste0("b.", cl)]] <- b(w[[cl]])
+  out$b.ice.MarMay <- b(w$ice.MarMay)
+  # shortwave on ice, only where there is ice to vary
+  out$b.sw.on.ice <- if (sd(w$ice.MarMay) > 0.01) b(w$sw.MarAug, w$ice.MarMay) else NA
+  ice.w <- d.raw %>% mutate(win = ifelse(month %in% c(11, 12), year + 1L, year)) %>%
+    filter(month %in% nm.winmo, win >= e - (W - 1), win <= e)
+  out$ice.NDJFM <- mean(ice.w$ice)
+  as.data.frame(out)
+}
+fr.win <- bind_rows(lapply(c("GOA", "EBS"), function(reg) {
+  e5 <- filter(era5f.monthly, region == reg) %>% mutate(turb = lh + sh)
+  m6 <- filter(mom6f.monthly, region == reg) %>% mutate(turb = lh + sh)
+  s5 <- fr_seasonal(e5); s6 <- fr_seasonal(m6, c(fr.comps, "other"))
+  bind_rows(
+    cbind(source = "ERA5", region = reg,
+          bind_rows(lapply(nm.ends, fr_window, s = s5, d.raw = filter(e5, year >= nm.period[1], year <= nm.period[2])))),
+    cbind(source = "MOM6", region = reg,
+          bind_rows(lapply(nm.ends, fr_window, s = s6, d.raw = m6))))
+})) %>%
+  left_join(select(nm.win, source, region, end, ar1, AL.sd), by = c("source", "region", "end"))
+fr.cor <- nm_cor(fr.win, nm.perm)
+message("Test 2, windows ending 2008-2025: flux and ice response to last winter's SST anomaly")
+print(as.data.frame(mutate(arrange(fr.cor, region, metric, source), across(where(is.double), ~ round(.x, 3)))))
+write.csv(fr.win, "./Output/nonMLD_test2_window_metrics_1993_2025.csv", row.names = FALSE)
+write.csv(fr.cor, "./Output/nonMLD_test2_correlations_1993_2025.csv", row.names = FALSE)
+
+# --- (d) The longer record: ERA5 only -------------------------------------------
+# The paper's full record, Jan 1950 - Mar 2026 (winters 1951-2026, windows
+# ending 1965-2026), from the CDS fields of downloads.R Section 11 once
+# all five are present; until then NCAR GDEX's ERA5, which starts in 1979
+# (downloads.R Section 14: winters 1980-2025, windows ending 1994-2025).
+# MOM6 has no counterpart before 1993. The same metrics, anomalies over the
+# record, and permutation p for AL SD. For reference, the headline relation
+# (Fig. 4: SST AR(1) vs AL SD, windows ending 1965-2026) gets the same
+# permutation test. Before 1979 ERA5's sea ice and fluxes rest on far fewer
+# observations (no satellite sea ice, sparse marine data).
+era5c.vars  <- c(lh = "slhf", sh = "sshf", sw = "ssr", lw = "str", ice = "siconc")
+era5c.files <- unlist(lapply(era5c.vars, function(v)
+  sprintf("./Data/ERA5_NP_fields/era5_%s_NP_%s.nc", v, c("1950_2025", "2026_update"))))
+era5c.cache <- "./Output/ERA5_GOA_EBS_surface_monthly_1950_2026.csv"
+if (!file.exists(era5c.cache) && all(file.exists(era5c.files))) {
+  # GOA/EBS polygon means of the CDS fields (0.25 deg), as era5f.monthly
+  era5c_read <- function(v) {
+    parts <- lapply(sprintf("./Data/ERA5_NP_fields/era5_%s_NP_%s.nc", v, c("1950_2025", "2026_update")), function(f) {
+      nc <- nc_open(f); on.exit(nc_close(nc))
+      tt <- format(as.Date(as.POSIXct(ncvar_get(nc, "valid_time"), origin = "1970-01-01", tz = "UTC")), "%Y%m")
+      g  <- expand.grid(lon = to360(as.vector(ncvar_get(nc, "longitude"))), lat = as.vector(ncvar_get(nc, "latitude")))
+      list(lon = g$lon, lat = g$lat, ym = tt, x = matrix(ncvar_get(nc, v), nrow = nrow(g)))
+    })
+    stopifnot(identical(parts[[1]]$lon, parts[[2]]$lon), identical(parts[[1]]$lat, parts[[2]]$lat))
+    list(lon = parts[[1]]$lon, lat = parts[[1]]$lat, ym = c(parts[[1]]$ym, parts[[2]]$ym),
+         x = cbind(parts[[1]]$x, parts[[2]]$x))
+  }
+  ice <- era5c_read("siconc")
+  stopifnot(identical(ice$ym, format(seq(as.Date("1950-01-01"), by = "month", length.out = length(ice$ym)), "%Y%m")))
+  k.c <- list(GOA = !is.na(ice$x[, 1]) & inpoly_vec(ice$lon, ice$lat, goa.poly$lon, goa.poly$lat),
+              EBS = !is.na(ice$x[, 1]) & inpoly_vec(ice$lon, ice$lat, ebs.poly$lon, ebs.poly$lat))
+  k.any <- k.c$GOA | k.c$EBS
+  fld <- list(ice = ice$x[k.any, ])
+  for (v in names(era5c.vars)[1:4]) {
+    z <- era5c_read(era5c.vars[[v]])
+    stopifnot(identical(z$ym, ice$ym), identical(z$lon, ice$lon))
+    fld[[v]] <- z$x[k.any, ] / 86400                       # J m-2 per day -> W m-2, positive down
+  }
+  nc.s  <- nc_open("./Data/era5_sst_NP_1950_2026.nc")
+  g.s   <- expand.grid(lon = to360(as.vector(ncvar_get(nc.s, "longitude"))), lat = as.vector(ncvar_get(nc.s, "latitude")))
+  t.s   <- format(as.Date(as.POSIXct(ncvar_get(nc.s, "valid_time"), origin = "1970-01-01", tz = "UTC")), "%Y%m")
+  sst.s <- matrix(ncvar_get(nc.s, "sst"), nrow = nrow(g.s)); nc_close(nc.s)
+  fld$sst <- sst.s[match(paste(ice$lon, ice$lat)[k.any], paste(g.s$lon, g.s$lat)), match(ice$ym, t.s)] - 273.15
+  rm(sst.s); gc()
+  okc <- Reduce(`&`, lapply(fld, function(m) rowSums(is.na(m)) == 0))
+  w.c <- cos(ice$lat[k.any] * pi / 180)
+  era5c.monthly <- bind_rows(lapply(names(k.c), function(reg) {
+    kk <- k.c[[reg]][k.any] & okc; ww <- w.c[kk]
+    out <- data.frame(region = reg, year = as.integer(substr(ice$ym, 1, 4)), month = as.integer(substr(ice$ym, 5, 6)))
+    for (v in c("sst", "lh", "sh", "sw", "lw", "ice")) out[[v]] <- colSums(fld[[v]][kk, , drop = FALSE] * ww) / sum(ww)
+    out$n.cells <- sum(kk)
+    out
+  }))
+  write.csv(era5c.monthly, era5c.cache, row.names = FALSE)
+  message("Saved: ", era5c.cache)
+  rm(fld, ice); gc()
+}
+if (file.exists(era5c.cache)) {
+  fr.long.src    <- read.csv(era5c.cache)
+  fr.long.period <- c(1950L, 2026L)
+  # The CDS and GDEX copies should agree where they overlap
+  fr.long.check <- inner_join(fr.long.src, era5f.monthly, by = c("region", "year", "month"), suffix = c(".cds", ".gdex")) %>%
+    group_by(region) %>%
+    summarise(r.lh = cor(lh.cds, lh.gdex), r.sw = cor(sw.cds, sw.gdex), r.ice = cor(ice.cds, ice.gdex),
+              r.sst = cor(sst.cds, sst.gdex), .groups = "drop")
+  message("CDS (0.25 deg) vs GDEX (0.5 deg) polygon means, 1979-2025:"); print(as.data.frame(fr.long.check))
+} else {
+  message("CDS fields for 1950-1978 not all present; the longer record uses GDEX, 1979-2025")
+  fr.long.src    <- era5f.monthly
+  fr.long.period <- c(1979L, 2025L)
+}
+fr.long.span   <- paste(fr.long.period, collapse = "_")
+fr.long.ends   <- (fr.long.period[1] + 15L):fr.long.period[2]
+fr.long.perm   <- nm_perm_sd(fr.long.ends)
+fr.long <- bind_rows(lapply(c("GOA", "EBS"), function(reg) {
+  e5 <- filter(fr.long.src, region == reg) %>% mutate(turb = lh + sh)
+  data.frame(source = "ERA5", region = reg,
+             bind_rows(lapply(fr.long.ends, fr_window, s = fr_seasonal(e5, period = fr.long.period),
+                              d.raw = filter(e5, year >= fr.long.period[1], year <= fr.long.period[2]))),
+             ar1 = nm_ar1(filter(e5, year <= fr.long.period[2]), fr.long.ends))
+})) %>%
+  left_join(transmute(fig4.al, end = year, AL.sd), by = "end")
+nm_cor_ar1 <- function(d, perm) d %>% group_by(source, region) %>% arrange(end, .by_group = TRUE) %>%
+  summarise(metric = "SST AR(1)", r.AL.sd = cor(ar1, perm$obs),
+            p.AL.sd = (1 + sum(abs(cor(ar1, perm$perm)) >= abs(r.AL.sd))) / (1 + ncol(perm$perm)),
+            r.SST.ar1 = 1, first = first(ar1), last = last(ar1), n.windows = n(), .groups = "drop")
+fr.long.cor <- bind_rows(nm_cor(fr.long, fr.long.perm), nm_cor_ar1(fr.long, fr.long.perm))
+fig4.perm <- nm_perm_sd(fig4.dat$year)
+fr.long.cor <- bind_rows(fr.long.cor,
+  nm_cor_ar1(bind_rows(transmute(fig4.dat, source = "ERA5 (Fig. 4)", region = "GOA", end = year, ar1 = GOA.ar1),
+                       transmute(fig4.dat, source = "ERA5 (Fig. 4)", region = "EBS", end = year, ar1 = EBS.ar1)),
+             fig4.perm))
+message(sprintf("Test 2, longer record (windows ending %d-%d, ERA5); Fig. 4's relation (1965-2026) at the end:",
+                min(fr.long.ends), max(fr.long.ends)))
+print(as.data.frame(mutate(arrange(fr.long.cor, region, metric, source), across(where(is.double), ~ round(.x, 3)))))
+write.csv(fr.long, sprintf("./Output/nonMLD_test2_window_metrics_%s.csv", fr.long.span), row.names = FALSE)
+write.csv(fr.long.cor, sprintf("./Output/nonMLD_test2_correlations_%s.csv", fr.long.span), row.names = FALSE)
+
+# --- Figure (a): MOM6 budget terms per window ---------------------------------------
+mlp.terms <- c(dT = "Net (SST change)", turb.flux = "Turbulent flux", sw.flux = "Shortwave flux",
+               lw.flux = "Longwave flux", other.flux = "Other flux (ice, frazil, precipitation)",
+               depth = "Depth anomaly × normal flux", E = "Residual (entrainment, advection, ...)")
+mlp.pal <- c(dT = "black", turb.flux = "#1B9E77", sw.flux = "#E6AB02", lw.flux = "#7570B3",
+             other.flux = "grey65", depth = "#E7298A", E = "grey35")
+mlp.long <- mlp.roll %>%
+  pivot_longer(-c(region, end, phi), names_to = c("term", "season"), names_pattern = "(.*)\\.(SepFeb|MarAug)$") %>%
+  filter(term %in% names(mlp.terms)) %>%
+  mutate(term = factor(term, levels = names(mlp.terms)),
+         season = factor(c(SepFeb = "Sep-Feb (autumn-winter)", MarAug = "Mar-Aug (spring-summer)")[season],
+                         levels = c("Sep-Feb (autumn-winter)", "Mar-Aug (spring-summer)")),
+         region = factor(nm.regions[region], levels = nm.regions))
+p.mlp <- ggplot(mlp.long, aes(x = end, y = value, colour = term)) +
+  geom_hline(yintercept = 0, colour = "grey70", linewidth = 0.25) +
+  geom_line(aes(linewidth = term == "dT")) +
+  facet_grid(season ~ region) +
+  scale_colour_manual(values = mlp.pal, labels = mlp.terms, name = NULL) +
+  scale_linewidth_manual(values = c(`TRUE` = 0.9, `FALSE` = 0.5), guide = "none") +
+  scale_x_continuous(breaks = seq(2008, 2024, 4)) +
+  labs(x = "Last winter of the 15-winter window",
+       y = "Contribution to winter-to-winter persistence\n(b, per K of last winter's anomaly)") +
+  guides(colour = guide_legend(ncol = 4)) +
+  theme_grl() +
+  theme(legend.position = "bottom", legend.margin = margin(0, 0, 0, 0), legend.box.spacing = unit(1, "mm"),
+        legend.key.height = unit(3, "mm"))
+ggsave("./Figures/NonMLD_test2_MOM6_budget_terms.png", plot = p.mlp,
+       width = grl.width.full, height = 4.6, dpi = 400, bg = "white")
+message("Saved: Figures/NonMLD_test2_MOM6_budget_terms.png")
+
+# --- Figure (b): flux and ice response, ERA5 and MOM6 ---------------------------------
+fr.labels <- c(b.turb.SepFeb = "Turbulent\nSep-Feb\n(W m⁻² K⁻¹)",
+               b.sw.SepFeb   = "Shortwave\nSep-Feb\n(W m⁻² K⁻¹)",
+               b.lw.SepFeb   = "Longwave\nSep-Feb\n(W m⁻² K⁻¹)",
+               b.turb.MarAug = "Turbulent\nMar-Aug\n(W m⁻² K⁻¹)",
+               b.sw.MarAug   = "Shortwave\nMar-Aug\n(W m⁻² K⁻¹)",
+               b.lw.MarAug   = "Longwave\nMar-Aug\n(W m⁻² K⁻¹)",
+               b.ice.MarMay  = "Mar-May ice\nper K of SST",
+               b.sw.on.ice   = "Mar-Aug\nshortwave per\nunit ice (W m⁻²)",
+               ice.NDJFM     = "Nov-Mar ice\nfraction")
+p.fr <- nm_plot(filter(nm_plot_data(fr.win, c(AL.sd = "AL SLP SD\n(z-scored)", fr.labels)), metric != "AL SLP SD\n(z-scored)") %>%
+                  mutate(metric = droplevels(metric)),
+                seq(2008, 2024, 4)) +
+  geom_hline(data = data.frame(metric = factor(fr.labels[1:6], levels = fr.labels)), aes(yintercept = 0),
+             colour = "grey70", linewidth = 0.25)
+ggsave("./Figures/NonMLD_test2_flux_ice_response_1993_2025.png", plot = p.fr,
+       width = grl.width.full * 0.75, height = 8.6, dpi = 400, bg = "white")
+message("Saved: Figures/NonMLD_test2_flux_ice_response_1993_2025.png")
+
+# --- Figure (d): the longer record ---------------------------------------------------
+fr.long.labels <- c(AL.sd = "AL SLP SD\n(z-scored)", ar1 = "SST AR(1)",
+                    fr.labels[c("b.turb.SepFeb", "b.turb.MarAug", "b.sw.MarAug", "b.lw.MarAug",
+                                "b.ice.MarMay", "ice.NDJFM")])
+p.fr.long <- nm_plot(filter(nm_plot_data(fr.long, fr.long.labels),        # no ice in the GOA
+                            !(region == "Gulf of Alaska" & grepl("ice", metric))), seq(1965, 2025, 10)) +
+  geom_hline(data = data.frame(metric = factor(fr.long.labels[3:6], levels = fr.long.labels)),
+             aes(yintercept = 0), colour = "grey70", linewidth = 0.25) +
+  guides(colour = "none")
+ggsave(sprintf("./Figures/NonMLD_test2_longer_record_%s.png", fr.long.span), plot = p.fr.long,
+       width = grl.width.full * 0.75, height = 7.4, dpi = 400, bg = "white")
+message(sprintf("Saved: Figures/NonMLD_test2_longer_record_%s.png", fr.long.span))
+
+# --- Figure (c): every window series' correlation with AL SD and SST AR(1) ------------
+# Filled: permutation p <= 0.05 for AL SD (Section 34); correlations with
+# SST AR(1) have no test and are drawn open.
+cor.labels <- c(`SST AR(1)` = "SST AR(1)", AL.acf = "AL within-winter lag-1 r",
+                alpha.turb = "Turbulent α, lag 1", alpha.turb.lag2 = "Turbulent α, lag 2",
+                alpha.turb.lag3 = "Turbulent α, lag 3", alpha.rad = "Radiative α, lag 1",
+                alpha.rad.lag2 = "Radiative α, lag 2",
+                gamma.T = "Sea-air ΔT per K", gamma.q = "Sea-air Δq per K",
+                wind.mean = "Wind speed", wind.sd = "Within-month wind SD",
+                b.turb.SepFeb = "Turbulent response, Sep-Feb", b.sw.SepFeb = "Shortwave response, Sep-Feb",
+                b.lw.SepFeb = "Longwave response, Sep-Feb", b.turb.MarAug = "Turbulent response, Mar-Aug",
+                b.sw.MarAug = "Shortwave response, Mar-Aug", b.lw.MarAug = "Longwave response, Mar-Aug",
+                b.ice.MarMay = "Spring ice per K", b.sw.on.ice = "Shortwave per unit ice",
+                ice.NDJFM = "Winter ice fraction")
+cor.long <- bind_rows(nm.cor, fr.cor) %>%
+  filter(metric %in% names(cor.labels),
+         !(region == "GOA" & metric %in% c("b.ice.MarMay", "b.sw.on.ice", "ice.NDJFM"))) %>%   # no GOA ice
+  pivot_longer(c(r.AL.sd, r.SST.ar1), names_to = "with", values_to = "r") %>%
+  filter(!(metric == "SST AR(1)" & with == "r.SST.ar1")) %>%
+  mutate(filled = with == "r.AL.sd" & p.AL.sd <= 0.05,
+         key = ifelse(source == "MOM6", paste0("MOM6.", region), source),
+         metric = factor(cor.labels[metric], levels = rev(cor.labels)),
+         region = factor(nm.regions[region], levels = nm.regions),
+         with = factor(c(r.AL.sd = "r with AL SD", r.SST.ar1 = "r with SST AR(1)")[with],
+                       levels = c("r with AL SD", "r with SST AR(1)")))
+p.cor <- ggplot(cor.long, aes(x = r, y = metric, colour = key, shape = source)) +
+  geom_vline(xintercept = 0, colour = "grey70", linewidth = 0.25) +
+  geom_point(aes(fill = ifelse(filled, key, NA)), size = 1.8, stroke = 0.5,
+             position = position_dodge(width = 0.5)) +
+  facet_grid(. ~ region + with) +
+  scale_colour_manual(values = c(ERA5 = "black", MOM6.GOA = area.colors[["GOA"]], MOM6.EBS = area.colors[["EBS"]]),
+                      labels = c(ERA5 = "Observations (ERA5)", MOM6.GOA = "MOM6, GOA", MOM6.EBS = "MOM6, EBS"),
+                      name = NULL) +
+  scale_fill_manual(values = c(ERA5 = "black", MOM6.GOA = area.colors[["GOA"]], MOM6.EBS = area.colors[["EBS"]]),
+                    na.value = "white", guide = "none") +
+  scale_shape_manual(values = c(ERA5 = 21, MOM6 = 24), guide = "none") +
+  scale_x_continuous(limits = c(-1, 1), breaks = c(-1, -0.5, 0, 0.5, 1), labels = c("-1", "", "0", "", "1")) +
+  labs(x = "Correlation across the 18 windows ending 2008-2025", y = NULL) +
+  theme_grl() +
+  theme(legend.position = "bottom", legend.margin = margin(0, 0, 0, 0), legend.box.spacing = unit(1, "mm"))
+ggsave("./Figures/NonMLD_tests1_2_correlations_1993_2025.png", plot = p.cor,
+       width = grl.width.full, height = 4.2, dpi = 400, bg = "white")
+message("Saved: Figures/NonMLD_tests1_2_correlations_1993_2025.png")
+
+# ============================================================
+# SECTION 36: NON-MLD MECHANISMS 3 — CESM1 SLAB-OCEAN vs FULLY COUPLED CONTROL
+# ============================================================
+# Test 3. In a slab-ocean model the mixed layer's depth is a fixed seasonal
+# climatology (from the coupled control) and there are no ocean dynamics:
+# SST changes only through surface heat fluxes and a fixed seasonal heat
+# flux. If AL SD tracks SST AR(1) there, neither mixed-layer depth
+# variability nor ocean dynamics is needed for the link. Both runs are pre-
+# industrial controls with the same CAM5 atmosphere (CESM1 Large Ensemble,
+# downloads.R Section 13): slab ocean, years 101-1001; fully coupled, years
+# 400-2200.
+# Method as for observations (Sections 5, 21 and 34):
+#   - AL: Nov-Mar mean SLP anomaly over the AL box (192.5-207.5E, 45-55N),
+#     15-yr rolling SD
+#   - SST: surface temperature over the ocean (cells less than half land),
+#     held at freezing (-1.8 C) where colder, i.e. under ice, as ERA5 does;
+#     GOA and EBS polygon means, Nov-Mar means, linear detrend over the run,
+#     15-yr rolling AR(1)
+#   - turbulent heat-flux feedback alpha (Section 34's estimator), from
+#     LHFLX + SHFLX, in the same 15-winter windows, at lags of 1-3 months,
+#     and the AL's month-to-month autocorrelation within winters
+# Statistics:
+#   - over each whole run: r between rolling AL SD and rolling SST AR(1)
+#     (and alpha); p from 999 permutations of the winter AL series, which
+#     keeps the AR(1) series' smoothness
+#   - in non-overlapping segments as long as the observed records: 76
+#     winters (62 windows, as 1951-2026) and 32 winters (18 windows, as
+#     MOM6's 1994-2025): the distribution of r, against the observed r
+#   - alpha by decile of AL SD: one estimate per decile, pooling the lagged
+#     pairs of every winter in that decile's windows (per-window estimates
+#     at lags of 2-3 months are too noisy to show a trend); the statistic is
+#     r between decile rank and alpha, with p from 999 permutations of the
+#     winter AL series
+# Requires Sections 1, 25 and 34.
+
+c1.dir    <- "./Data/CESM1_controls"
+c1.runs   <- c(som = "e.e11.E1850C5CN.f09_g16.001", coupled = "b.e11.B1850C5CN.f09_g16.005")
+c1.labels <- c(som = "Slab ocean", coupled = "Fully coupled")
+c1.cache  <- "./Output/CESM1_controls_GOA_EBS_AL_monthly.csv"
+
+# All century files of one variable, joined; year and month from each
+# month's averaging period (noleap calendar)
+c1_read <- function(case, v) {
+  fs <- sort(list.files(c1.dir, full.names = TRUE,
+                        pattern = sprintf("^%s\\.cam\\.h0\\.%s\\.[0-9]{6}-[0-9]{6}\\.nc$",
+                                          gsub(".", "\\.", case, fixed = TRUE), v)))
+  stopifnot(length(fs) > 0)
+  parts <- lapply(fs, function(f) {
+    nc <- nc_open(f); on.exit(nc_close(nc))
+    x <- ncvar_get(nc, v)
+    list(lon = as.vector(ncvar_get(nc, "lon")), lat = as.vector(ncvar_get(nc, "lat")),
+         start = as.numeric(ncvar_get(nc, "time_bounds")[1, ]), x = matrix(x, ncol = dim(x)[3]))
+  })
+  start <- unlist(lapply(parts, `[[`, "start"))
+  yr <- floor(start / 365) + 1
+  mo <- findInterval(start - (yr - 1) * 365, cumsum(c(0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30)))
+  stopifnot(all(diff(yr * 12 + mo) == 1))
+  list(lon = parts[[1]]$lon, lat = parts[[1]]$lat, year = yr, month = mo,
+       x = do.call(cbind, lapply(parts, `[[`, "x")))
+}
+
+if (file.exists(c1.cache)) {
+  message("Loading cached CESM1 control series: ", c1.cache)
+  c1.monthly <- read.csv(c1.cache)
+} else {
+  lf <- list.files(c1.dir, pattern = "LANDFRAC", full.names = TRUE)
+  nc <- nc_open(lf[1]); land <- as.vector(ncvar_get(nc, "LANDFRAC")[, , 1]); nc_close(nc)
+  c1.monthly <- bind_rows(lapply(names(c1.runs), function(run) {
+    x <- lapply(c(PSL = "PSL", TS = "TS", ICEFRAC = "ICEFRAC", LHFLX = "LHFLX", SHFLX = "SHFLX"),
+                function(v) c1_read(c1.runs[[run]], v))
+    stopifnot(all(sapply(x, function(z) identical(z$year, x$PSL$year) && identical(z$lon, x$PSL$lon) &&
+                                       identical(z$lat, x$PSL$lat))))
+    g <- expand.grid(lon = x$PSL$lon, lat = x$PSL$lat)
+    stopifnot(length(land) == nrow(g))
+    w <- cos(g$lat * pi / 180)
+    k <- list(AL  = g$lon >= 192.5 & g$lon <= 207.5 & g$lat >= 45 & g$lat <= 55,
+              GOA = land < 0.5 & inpoly_vec(g$lon, g$lat, goa.poly$lon, goa.poly$lat),
+              EBS = land < 0.5 & inpoly_vec(g$lon, g$lat, ebs.poly$lon, ebs.poly$lat))
+    wm <- function(m, kk) colSums(m[kk, , drop = FALSE] * w[kk]) / sum(w[kk])
+    sst  <- pmax(x$TS$x - 273.15, -1.8)
+    turb <- -(x$LHFLX$x + x$SHFLX$x)                   # positive downward, as ERA5
+    message(sprintf("CESM1 %s: %d months, cells AL %d, GOA %d, EBS %d", run, ncol(sst),
+                    sum(k$AL), sum(k$GOA), sum(k$EBS)))
+    data.frame(run = run, year = x$PSL$year, month = x$PSL$month, AL = wm(x$PSL$x / 100, k$AL),
+               GOA.sst = wm(sst, k$GOA), EBS.sst = wm(sst, k$EBS),
+               GOA.turb = wm(turb, k$GOA), EBS.turb = wm(turb, k$EBS),
+               GOA.ice = wm(x$ICEFRAC$x, k$GOA), EBS.ice = wm(x$ICEFRAC$x, k$EBS))
+  }))
+  write.csv(c1.monthly, c1.cache, row.names = FALSE)
+  message("Saved: ", c1.cache)
+}
+
+# --- Winter series, rolling statistics and alpha per window -------------------------
+roll_sd_fast <- function(x, width = 15) {          # = roll_sd(), vectorized by cumulative sums
+  s1 <- cumsum(c(0, x)); s2 <- cumsum(c(0, x^2)); n <- length(x)
+  i <- width:n
+  m <- (s1[i + 1] - s1[i + 1 - width]) / width
+  c(rep(NA, width - 1), sqrt(((s2[i + 1] - s2[i + 1 - width]) - width * m^2) / (width - 1)))
+}
+c1.win <- bind_rows(lapply(names(c1.runs), function(run) {
+  d <- filter(c1.monthly, run == !!run) %>% arrange(year, month)
+  # monthly anomalies over the run, linear detrend (Section 34's nm_anom)
+  a <- nm_anom(d, c("AL", "GOA.sst", "EBS.sst", "GOA.turb", "EBS.turb"), period = range(d$year))
+  wint <- a %>% filter(month %in% nm.winmo) %>% group_by(win) %>% filter(n() == 5) %>%
+    summarise(AL = mean(AL), .groups = "drop")
+  wsst <- d %>% mutate(win = ifelse(month %in% c(11, 12), year + 1L, year)) %>%
+    filter(month %in% nm.winmo) %>% group_by(win) %>% filter(n() == 5) %>%
+    summarise(across(c(GOA.sst, EBS.sst, GOA.ice, EBS.ice), mean), .groups = "drop")
+  stopifnot(identical(wint$win, wsst$win), all(diff(wint$win) == 1))
+  out <- data.frame(run = run, end = wint$win, AL = wint$AL, AL.sd = roll_sd_fast(wint$AL))
+  out$AL.acf <- NA
+  out$AL.acf[!is.na(out$AL.sd)] <- sapply(out$end[!is.na(out$AL.sd)], function(e) {
+    k <- nm_rows(a, e, lag = 1); cor(a$AL[k], a$AL[k - 1]) })
+  for (reg in c("GOA", "EBS")) {
+    out[[paste0(reg, ".ar1")]] <- roll_ar1_right(detrend_lin(wsst[[paste0(reg, ".sst")]]))
+    ar <- transmute(a, year, month, win, sst = .data[[paste0(reg, ".sst")]], turb = .data[[paste0(reg, ".turb")]])
+    ends <- out$end[!is.na(out$AL.sd)]
+    for (lag in 1:3)
+      out[[paste0(reg, ".alpha.turb", if (lag > 1) paste0(".lag", lag))]] <-
+        c(rep(NA, sum(is.na(out$AL.sd))), sapply(ends, nm_alpha, a = ar, q = "turb", lag = lag))
+    out[[paste0(reg, ".ice")]] <- wsst[[paste0(reg, ".ice")]]
+  }
+  out
+}))
+stopifnot(isTRUE(all.equal(roll_sd_fast(c1.win$AL[1:40]), roll_sd(c1.win$AL[1:40]))))
+
+# --- Statistics ----------------------------------------------------------------
+c1_perm_r <- function(al, y, B = 999, seed = 36) {   # r(rolling AL SD, y) and permutation p
+  ok <- !is.na(y) & !is.na(roll_sd_fast(al))
+  r <- cor(roll_sd_fast(al)[ok], y[ok])
+  set.seed(seed)
+  rp <- replicate(B, cor(roll_sd_fast(sample(al))[ok], y[ok]))
+  c(r = r, p = (1 + sum(abs(rp) >= abs(r))) / (1 + B))
+}
+c1.stats <- bind_rows(lapply(names(c1.runs), function(run) {
+  d <- filter(c1.win, run == !!run)
+  bind_rows(lapply(c("GOA", "EBS"), function(reg) {
+    ar <- d[[paste0(reg, ".ar1")]]
+    s1 <- c1_perm_r(d$AL, ar)
+    out <- data.frame(run = run, region = reg, n.winters = nrow(d),
+                      r.ar1.AL.sd = s1[["r"]], p.ar1.AL.sd = s1[["p"]],
+                      r.AL.acf.AL.sd = cor(d$AL.acf, d$AL.sd, use = "complete.obs"),
+                      mean.ar1 = mean(ar, na.rm = TRUE), mean.ice.NDJFM = mean(d[[paste0(reg, ".ice")]]))
+    for (lag in 1:3) {
+      al <- d[[paste0(reg, ".alpha.turb", if (lag > 1) paste0(".lag", lag))]]
+      s2 <- c1_perm_r(d$AL, al); ok <- !is.na(ar) & !is.na(al)
+      out[[paste0("r.alpha.lag", lag, ".AL.sd")]] <- s2[["r"]]
+      out[[paste0("p.alpha.lag", lag, ".AL.sd")]] <- s2[["p"]]
+      out[[paste0("r.alpha.lag", lag, ".ar1")]]   <- cor(ar[ok], al[ok])
+      out[[paste0("median.alpha.lag", lag)]]      <- median(al, na.rm = TRUE)
+    }
+    out
+  }))
+}))
+message("CESM1 controls, whole runs:")
+print(as.data.frame(mutate(c1.stats, across(where(is.double), ~ round(.x, 3)))))
+
+# alpha by decile of AL SD, pooled: per-winter sums of the lagged products
+# (flux months Nov-Mar), so any set of winters can be pooled exactly
+c1_pool_sums <- function(a, lag) {
+  k <- which(a$month %in% nm.winmo); k <- k[k > lag]
+  data.frame(win = a$win[k], n = 1, q = a$turb[k], s0 = a$sst[k], sl = a$sst[k - lag],
+             q.sl = a$turb[k] * a$sst[k - lag], s0.sl = a$sst[k] * a$sst[k - lag]) %>%
+    group_by(win) %>% summarise(across(everything(), sum), .groups = "drop")
+}
+c1_pool_alpha <- function(S, wins) {
+  x <- S[S$win %in% wins, ]; n <- sum(x$n)
+  -(sum(x$q.sl) - sum(x$q) * sum(x$sl) / n) / (sum(x$s0.sl) - sum(x$s0) * sum(x$sl) / n)
+}
+c1_decile_alpha <- function(S, ends, al.sd) {
+  dq <- ntile(al.sd, 10)
+  sapply(1:10, function(q) c1_pool_alpha(S, unique(unlist(lapply(ends[dq == q], function(e) (e - 14):e)))))
+}
+c1.dec <- bind_rows(lapply(names(c1.runs), function(run) {
+  d <- filter(c1.monthly, run == !!run) %>% arrange(year, month)
+  a <- nm_anom(d, c("AL", "GOA.sst", "EBS.sst", "GOA.turb", "EBS.turb"), period = range(d$year))
+  w <- filter(c1.win, run == !!run)
+  ok <- !is.na(w$AL.sd); ends <- w$end[ok]
+  set.seed(36)
+  perms <- replicate(999, roll_sd_fast(sample(w$AL))[ok])
+  bind_rows(lapply(c("GOA", "EBS"), function(reg) {
+    ar <- transmute(a, year, month, win, sst = .data[[paste0(reg, ".sst")]], turb = .data[[paste0(reg, ".turb")]])
+    bind_rows(lapply(1:3, function(lag) {
+      S <- c1_pool_sums(ar, lag)
+      al <- c1_decile_alpha(S, ends, w$AL.sd[ok])
+      rp <- apply(perms, 2, function(x) cor(1:10, c1_decile_alpha(S, ends, x)))
+      r  <- cor(1:10, al)
+      data.frame(run = run, region = reg, lag = lag, decile = 1:10,
+                 AL.sd = tapply(w$AL.sd[ok], ntile(w$AL.sd[ok], 10), mean), alpha = al,
+                 r.decile = r, p.decile = (1 + sum(abs(rp) >= abs(r))) / 1000)
+    }))
+  }))
+}))
+message("CESM1 controls, turbulent alpha pooled by decile of AL SD (lowest, highest decile; r with decile rank):")
+print(as.data.frame(c1.dec %>% group_by(run, region, lag) %>%
+  summarise(alpha.low = alpha[decile == 1], alpha.high = alpha[decile == 10],
+            r.decile = first(r.decile), p.decile = first(p.decile), .groups = "drop") %>%
+  mutate(across(where(is.double), ~ round(.x, 3)))))
+write.csv(c1.dec, "./Output/nonMLD_test3_CESM1_alpha_by_AL_SD_decile.csv", row.names = FALSE)
+
+# Segments as long as the observed records
+c1.obs <- data.frame(region = rep(c("GOA", "EBS"), 2), record = rep(c("1951-2026", "1994-2025"), each = 2),
+                     r = c(cor(fig4.dat$GOA.ar1, fig4.dat$AL.sd), cor(fig4.dat$EBS.ar1, fig4.dat$AL.sd),
+                           with(filter(nm.win, source == "ERA5", region == "GOA"), cor(ar1, AL.sd)),
+                           with(filter(nm.win, source == "ERA5", region == "EBS"), cor(ar1, AL.sd))))
+c1.seg <- bind_rows(lapply(names(c1.runs), function(run) {
+  d <- filter(c1.win, run == !!run)
+  bind_rows(lapply(c(`1951-2026` = 76L, `1994-2025` = 32L), function(len) {
+    n.seg <- floor(nrow(d) / len)
+    bind_rows(lapply(seq_len(n.seg), function(s) {
+      x <- d[((s - 1) * len + 1):(s * len), ]
+      x <- x[15:len, ]                                 # windows wholly inside the segment
+      bind_rows(lapply(c("GOA", "EBS"), function(reg) {
+        y <- x[[paste0(reg, ".ar1")]]
+        sd.seg <- roll_sd_fast(d$AL[((s - 1) * len + 1):(s * len)])[15:len]
+        data.frame(run = run, record = if (len == 76) "1951-2026" else "1994-2025",
+                   segment = s, region = reg, r = cor(sd.seg, y))
+      }))
+    }))
+  }))
+}))
+c1.seg.sum <- c1.seg %>% left_join(rename(c1.obs, r.obs = r), by = c("region", "record")) %>%
+  group_by(run, record, region) %>%
+  summarise(n.segments = n(), median.r = median(r), q10 = quantile(r, 0.1), q90 = quantile(r, 0.9),
+            r.obs = first(r.obs), share.ge.obs = mean(r >= r.obs), .groups = "drop")
+message("CESM1 controls, segments as long as the observed records:")
+print(as.data.frame(mutate(c1.seg.sum, across(where(is.double), ~ round(.x, 3)))))
+write.csv(c1.stats, "./Output/nonMLD_test3_CESM1_whole_run_stats.csv", row.names = FALSE)
+write.csv(c1.seg.sum, "./Output/nonMLD_test3_CESM1_segment_stats.csv", row.names = FALSE)
+
+# --- Figure ------------------------------------------------------------------------
+# (a) r(AL SD, SST AR(1)) in each segment, against the observed r (dashed);
+# (b) whole runs, by decile of AL SD: the median window's SST AR(1), and the
+# turbulent alpha pooled over each decile's winters at lags of 1-3 months
+c1.pal <- c(som = "#7570B3", coupled = "grey30")
+c1.rec <- c(`1951-2026` = "76 winters\n(as 1951-2026)", `1994-2025` = "32 winters\n(as 1994-2025)")
+p.c1a <- ggplot(mutate(c1.seg, region = factor(nm.regions[region], levels = nm.regions),
+                       record = factor(c1.rec[record], levels = c1.rec),
+                       run = factor(c1.labels[run], levels = c1.labels)),
+                aes(x = r, y = run, colour = run)) +
+  geom_vline(xintercept = 0, colour = "grey70", linewidth = 0.25) +
+  geom_jitter(height = 0.15, width = 0, size = 0.8, alpha = 0.7) +
+  stat_summary(fun = median, geom = "point", shape = 124, size = 5, colour = "black") +
+  geom_vline(data = mutate(c1.obs, region = factor(nm.regions[region], levels = nm.regions),
+                           record = factor(c1.rec[record], levels = c1.rec)),
+             aes(xintercept = r), linetype = "dashed", linewidth = 0.4) +
+  facet_grid(record ~ region) +
+  scale_colour_manual(values = setNames(c1.pal, c1.labels), guide = "none") +
+  labs(x = "r, AL SLP SD vs SST AR(1), per segment (dashed: observed)", y = NULL, tag = "(a)") +
+  theme_grl() + theme(plot.tag = element_text(size = 9, face = "bold"))
+c1.bins <- bind_rows(
+  c1.win %>%
+    pivot_longer(c(GOA.ar1, EBS.ar1), names_to = "region", names_pattern = "(GOA|EBS)\\..*") %>%
+    filter(!is.na(value), !is.na(AL.sd)) %>%
+    group_by(run, region) %>% mutate(decile = ntile(AL.sd, 10)) %>%
+    group_by(run, region, decile) %>%
+    summarise(AL.sd = mean(AL.sd), mean = median(value), .groups = "drop") %>%
+    mutate(metric = "ar1"),
+  transmute(c1.dec, run, region, decile, AL.sd, mean = alpha, metric = paste0("alpha.lag", lag))) %>%
+  mutate(region = factor(nm.regions[region], levels = nm.regions),
+         metric = factor(c(ar1 = "SST AR(1),\nmedian window", alpha.lag1 = "Turbulent α, lag 1\n(W m⁻² K⁻¹)",
+                           alpha.lag2 = "Turbulent α, lag 2\n(W m⁻² K⁻¹)", alpha.lag3 = "Turbulent α, lag 3\n(W m⁻² K⁻¹)")[metric],
+                         levels = c("SST AR(1),\nmedian window", "Turbulent α, lag 1\n(W m⁻² K⁻¹)",
+                                    "Turbulent α, lag 2\n(W m⁻² K⁻¹)", "Turbulent α, lag 3\n(W m⁻² K⁻¹)")),
+         run = factor(c1.labels[run], levels = c1.labels))
+p.c1b <- ggplot(c1.bins, aes(x = AL.sd, y = mean, colour = run)) +
+  geom_line(linewidth = 0.45) + geom_point(size = 1) +
+  facet_grid(metric ~ region, scales = "free_y", switch = "y") +
+  scale_colour_manual(values = setNames(c1.pal, c1.labels), name = NULL) +
+  labs(x = "15-yr AL SLP SD (hPa), mean of each decile", y = NULL, tag = "(b)") +
+  theme_grl() +
+  theme(strip.placement = "outside", strip.background.y = element_blank(),
+        plot.tag = element_text(size = 9, face = "bold"), legend.position = "bottom",
+        legend.margin = margin(0, 0, 0, 0), legend.box.spacing = unit(1, "mm"))
+p.c1 <- p.c1a / p.c1b + plot_layout(heights = c(1, 2))
+ggsave("./Figures/NonMLD_test3_CESM1_slab_vs_coupled.png", plot = p.c1,
+       width = grl.width.full, height = 8.6, dpi = 400, bg = "white")
+message("Saved: Figures/NonMLD_test3_CESM1_slab_vs_coupled.png")
+
+# ============================================================
+# SECTION 37: MONTH-SCALE AR(1) OF THE ALEUTIAN LOW, 1950-2026
+# ============================================================
+# Has the AL become more persistent from month to month (as distinct from
+# year to year), as a possible driver of winter-to-winter SST AR(1)?
+# A lag-1 autocorrelation of monthly AL anomalies pooled over a window's
+# winters also carries interannual variance: winters with large mean
+# anomalies raise it, which ties it to AL SD (the SD of winter means; r =
+# 0.87, Section 34). Here the interannual scale is removed (Section 34 now
+# uses this section's winter measure):
+#   - Monthly AL SLP anomaly from Section 5 (AL box 192.5-207.5E, 45-55N;
+#     monthly climatology removed, linear detrend), Jan 1950 - Mar 2026,
+#     standardised by each calendar month's SD, so the 3-4-fold seasonal
+#     cycle of variance does not weight the annual estimate toward winter.
+#   - Three seasons, each complete season of each year on its own: winter
+#     Nov-Mar (5 months; year = January's), spring-summer Apr-Sep (6
+#     months), annual Nov-Oct (12 months; year = the January inside it).
+#   - Within each season-year the season's own mean is removed and the lag-1
+#     autocorrelation of the remaining deviations is taken (acf estimator:
+#     lag products over the sum of squares): one value per season and year,
+#     free of interannual variation. That is the unsmoothed series.
+#   - 15-yr right-aligned rolling mean of those values, as elsewhere, and a
+#     pooled estimate (the window's lag products over its sums of squares),
+#     which weights every month equally and is less noisy.
+# Short seasons bias the estimator low (white noise gives about -1/n, -0.2
+# for 5 months), so the levels differ between seasons; each season's white-
+# noise expectation is drawn for reference, and changes, not levels,
+# compare. The grey band is the central 95% of the 15-yr rolling mean when
+# the years are shuffled, i.e. what a 15-yr mean does with no change.
+# Time scale: for windows of 5-35 years, the SD of the rolling mean is
+# compared with its distribution when the years are shuffled (9999
+# permutations). Stationary persistence gives a ratio near 1; slow changes
+# raise it, most at the scale they act on. Trend: OLS slope of the
+# unsmoothed values on year, with p from the same permutations.
+# Requires Sections 5, 21 and 25.
+
+alm.seasons <- list(winter       = list(months = c(11, 12, 1, 2, 3), label = "Winter\n(Nov-Mar)"),
+                    springsummer = list(months = 4:9,                label = "Spring-summer\n(Apr-Sep)"),
+                    annual       = list(months = c(11, 12, 1:10),    label = "Annual\n(Nov-Oct)"))
+alm.L <- c(5, 7, 10, 15, 20, 25, 30, 35)
+alm.B <- 9999
+alm <- al.monthly %>% arrange(year, month)
+stopifnot(all(diff(alm$year * 12 + alm$month) == 1))
+alm$z <- alm$SLP / ave(alm$SLP, alm$month, FUN = sd)
+
+# --- Within-season lag-1 autocorrelation, one value per season and year -------
+alm_lag1 <- function(d) c(num = sum(d[-length(d)] * d[-1]), den = sum(d^2))
+alm.r <- bind_rows(lapply(names(alm.seasons), function(sn) {
+  m <- alm.seasons[[sn]]$months
+  alm %>%
+    filter(month %in% m) %>%
+    mutate(syear = if (sn == "springsummer") year else ifelse(month >= 11, year + 1L, year)) %>%
+    arrange(year, month) %>%
+    group_by(syear) %>%
+    filter(n() == length(m)) %>%
+    summarise(num = alm_lag1(z - mean(z))[["num"]], den = alm_lag1(z - mean(z))[["den"]], .groups = "drop") %>%
+    mutate(season = sn, r1 = num / den)
+}))
+# White-noise expectation of the estimator for each season's length
+set.seed(37)
+alm.wn <- sapply(alm.seasons, function(s) {
+  n <- length(s$months)
+  mean(replicate(1e5, { x <- rnorm(n); x <- x - mean(x); sum(x[-n] * x[-1]) / sum(x^2) }))
+})
+message("White-noise expectation of within-season lag-1 r: ",
+        paste(sprintf("%s %.3f", names(alm.wn), alm.wn), collapse = ", "))
+
+# --- Rolling means, permutations, time-scale test and trend --------------------------
+alm_roll <- function(x, L) {                      # right-aligned rolling mean (cumulative sums)
+  s <- cumsum(c(0, x)); i <- L:length(x)
+  c(rep(NA, L - 1), (s[i + 1] - s[i + 1 - L]) / L)
+}
+set.seed(3737)
+alm.stats <- list(); alm.roll <- list()
+for (sn in names(alm.seasons)) {
+  d <- filter(alm.r, season == sn) %>% arrange(syear)
+  stopifnot(all(diff(d$syear) == 1))
+  perm <- replicate(alm.B, sample(d$r1))                     # years shuffled
+  for (L in alm.L) {
+    obs <- alm_roll(d$r1, L)
+    null.sd <- apply(perm, 2, function(x) sd(alm_roll(x, L), na.rm = TRUE))
+    alm.stats[[length(alm.stats) + 1]] <- data.frame(
+      season = sn, window = L, sd.obs = sd(obs, na.rm = TRUE), sd.null = mean(null.sd),
+      ratio = sd(obs, na.rm = TRUE) / mean(null.sd),
+      p = (1 + sum(null.sd >= sd(obs, na.rm = TRUE))) / (1 + alm.B))
+    if (L == 15) {
+      null.roll <- apply(perm, 2, alm_roll, L = 15)
+      alm.roll[[sn]] <- data.frame(
+        season = sn, year = d$syear, r1 = d$r1, roll15 = obs,
+        pooled15 = alm_roll(d$num, 15) / alm_roll(d$den, 15),
+        band.lo = unname(quantile(null.roll, 0.025, na.rm = TRUE)),
+        band.hi = unname(quantile(null.roll, 0.975, na.rm = TRUE)))
+    }
+  }
+  yc <- d$syear - mean(d$syear)
+  b.obs <- sum(yc * d$r1) / sum(yc^2)
+  b.null <- colSums(yc * perm) / sum(yc^2)
+  alm.stats[[length(alm.stats) + 1]] <- data.frame(
+    season = sn, window = NA, sd.obs = NA, sd.null = NA, ratio = NA,
+    p = (1 + sum(abs(b.null) >= abs(b.obs))) / (1 + alm.B), trend.per.decade = 10 * b.obs)
+}
+alm.stats <- bind_rows(alm.stats)
+alm.roll  <- bind_rows(alm.roll)
+message("Month-scale AL AR(1): SD of the rolling mean vs shuffled years, by window length; trend (window NA):")
+print(as.data.frame(mutate(alm.stats, across(where(is.double), ~ round(.x, 3)))))
+
+# --- Does the 15-yr winter value track AL SD and SST AR(1)? ----------------------------
+# p from shuffling the winters' values (as above), so each rolling series
+# keeps its smoothness
+alm.w <- filter(alm.roll, season == "winter")
+alm.perm15 <- apply(replicate(alm.B, sample(alm.w$r1)), 2, alm_roll, L = 15)
+alm_cor <- function(y, years, label) {
+  k <- match(years, alm.w$year); ok <- !is.na(k) & !is.na(y) & !is.na(alm.w$roll15[k])
+  r <- cor(alm.w$roll15[k[ok]], y[ok])
+  rp <- apply(alm.perm15[k[ok], , drop = FALSE], 2, cor, y = y[ok])
+  data.frame(comparison = label, r = r, p = (1 + sum(abs(rp) >= abs(r))) / (1 + alm.B), n.windows = sum(ok))
+}
+alm.cor <- bind_rows(
+  alm_cor(fig4.al$AL.sd, fig4.al$year, "AL SD (SD of winter means)"),
+  alm_cor(filter(fig2.roll, region == "GOA")$ar1, filter(fig2.roll, region == "GOA")$year, "GOA SST AR(1)"),
+  alm_cor(filter(fig2.roll, region == "EBS")$ar1, filter(fig2.roll, region == "EBS")$year, "EBS SST AR(1)"))
+message("15-yr winter month-scale AL AR(1) vs (permutation p):")
+print(mutate(alm.cor, across(where(is.double), ~ round(.x, 3))))
+write.csv(alm.r, "./Output/AL_month_scale_AR1_by_season_year.csv", row.names = FALSE)
+write.csv(alm.roll, "./Output/AL_month_scale_AR1_rolling15.csv", row.names = FALSE)
+write.csv(bind_rows(alm.stats, mutate(alm.cor, season = "winter")), "./Output/AL_month_scale_AR1_tests.csv", row.names = FALSE)
+
+# --- Figure 1: unsmoothed and 15-yr series ---------------------------------------------
+alm.labels <- sapply(alm.seasons, `[[`, "label")
+alm.trend <- filter(alm.stats, is.na(window)) %>%
+  mutate(label = sprintf("trend %+.3f per decade, p = %.2f", trend.per.decade, p))
+alm.pd <- mutate(alm.roll, season = factor(alm.labels[season], levels = alm.labels))
+p.alm <- ggplot(alm.pd, aes(x = year)) +
+  geom_ribbon(aes(ymin = band.lo, ymax = band.hi, fill = "No change: 95% of 15-yr means\nwith the years shuffled")) +
+  geom_hline(data = data.frame(season = factor(alm.labels, levels = alm.labels), wn = alm.wn),
+             aes(yintercept = wn, linetype = "White-noise expectation"), colour = "grey40", linewidth = 0.35) +
+  geom_line(aes(y = r1), colour = "grey65", linewidth = 0.25) +
+  geom_point(aes(y = r1, colour = "Each season, unsmoothed"), size = 0.6) +
+  geom_line(aes(y = pooled15, linetype = "15-yr pooled"), colour = "black", linewidth = 0.45, na.rm = TRUE) +
+  geom_line(aes(y = roll15, colour = "15-yr mean"), linewidth = 0.8, na.rm = TRUE) +
+  geom_text(data = mutate(alm.trend, season = factor(alm.labels[season], levels = alm.labels)),
+            aes(x = 1950, y = Inf, label = label), hjust = 0, vjust = 1.3, size = 6.5 / .pt) +
+  facet_grid(season ~ ., scales = "free_y") +
+  scale_colour_manual(values = c("Each season, unsmoothed" = "grey45", "15-yr mean" = "black"), name = NULL) +
+  scale_linetype_manual(values = c("15-yr pooled" = "22", "White-noise expectation" = "13"), name = NULL) +
+  scale_fill_manual(values = "grey88", name = NULL) +
+  scale_x_continuous(breaks = seq(1950, 2020, 10)) +
+  labs(x = NULL, y = "Lag-1 autocorrelation of monthly AL anomalies\nwithin each season (season mean removed)") +
+  theme_grl() +
+  theme(legend.position = "bottom", legend.margin = margin(0, 0, 0, 0), legend.box.spacing = unit(1, "mm"))
+ggsave("./Figures/AL_month_scale_AR1_1950_2026.png", plot = p.alm,
+       width = grl.width.full, height = 6.4, dpi = 400, bg = "white")
+message("Saved: Figures/AL_month_scale_AR1_1950_2026.png")
+
+# --- Figure 2: which time scale? -------------------------------------------------------
+alm.season.pal <- c(winter = "#7570B3", springsummer = "#E6AB02", annual = "grey20")
+p.alm.ts.a <- ggplot(filter(alm.stats, !is.na(window)) %>%
+                       mutate(season = factor(alm.labels[season], levels = alm.labels)),
+                     aes(x = window, y = ratio, colour = season)) +
+  geom_hline(yintercept = 1, colour = "grey70", linewidth = 0.25) +
+  geom_line(linewidth = 0.5) +
+  geom_point(aes(fill = ifelse(p <= 0.05, as.character(season), NA)), shape = 21, size = 2, stroke = 0.6) +
+  scale_colour_manual(values = setNames(alm.season.pal, alm.labels), name = NULL) +
+  scale_fill_manual(values = setNames(alm.season.pal, alm.labels), na.value = "white", guide = "none") +
+  scale_x_continuous(breaks = alm.L) +
+  labs(x = "Rolling window (years)", y = "SD of rolling mean / SD with years shuffled",
+       tag = "(a)") +
+  theme_grl() + theme(plot.tag = element_text(size = 9, face = "bold"), legend.position = "bottom")
+alm.multi <- bind_rows(lapply(names(alm.seasons), function(sn) {
+  d <- filter(alm.r, season == sn) %>% arrange(syear)
+  bind_rows(lapply(c(5, 10, 15, 25), function(L) data.frame(season = sn, year = d$syear, L = L, value = alm_roll(d$r1, L))))
+})) %>%
+  filter(!is.na(value)) %>%
+  mutate(season = factor(alm.labels[season], levels = alm.labels), L = factor(paste(L, "yr"), levels = paste(c(5, 10, 15, 25), "yr")))
+p.alm.ts.b <- ggplot(alm.multi, aes(x = year, y = value, colour = L)) +
+  geom_line(linewidth = 0.5) +
+  facet_grid(season ~ ., scales = "free_y") +
+  scale_colour_manual(values = c(`5 yr` = "grey75", `10 yr` = "grey55", `15 yr` = "black", `25 yr` = "#1B9E77"),
+                      name = "Rolling mean") +
+  scale_x_continuous(breaks = seq(1950, 2020, 10)) +
+  labs(x = NULL, y = "Within-season lag-1 r, rolling mean", tag = "(b)") +
+  theme_grl() + theme(plot.tag = element_text(size = 9, face = "bold"), legend.position = "bottom")
+p.alm.ts <- (p.alm.ts.a | p.alm.ts.b) + plot_layout(widths = c(1, 1.6))
+ggsave("./Figures/AL_month_scale_AR1_timescales.png", plot = p.alm.ts,
+       width = grl.width.full, height = 4.8, dpi = 400, bg = "white")
+message("Saved: Figures/AL_month_scale_AR1_timescales.png")
+
+# ============================================================
+# SECTION 38: DFA OF THE SURFACE-FLUX RESPONSE SERIES (TEST 2, LONGER RECORD)
+# ============================================================
+# What do the non-MLD candidate series of Section 35(d) have in common, and
+# does it track AL SD and SST AR(1)? Per region, a dynamic factor analysis
+# (MARSS, as Section 22) of the window series plotted in
+# Figures/NonMLD_test2_longer_record_*.png, excluding AL SD and SST AR(1),
+# the two quantities whose link is being sought:
+#   - GOA (4 series): turbulent response Sep-Feb and Mar-Aug, shortwave and
+#     longwave response Mar-Aug (no ice in the GOA)
+#   - EBS (6 series): the same plus spring ice per K and winter ice fraction
+# Series z-scored; 1- and 2-trend models, each with three observation-error
+# forms; selection by AICc among converged fits whose R is not degenerate
+# (all eigenvalues > 0.01, as Section 22). Two-trend loadings and trends are
+# varimax-rotated. A trend's sign is arbitrary; each is drawn so that it
+# correlates positively with AL SD (which leaves |r| and p unchanged), so a
+# positive loading means the series moves with AL SD.
+# Each trend is correlated with AL SD and with the region's SST AR(1). For
+# AL SD, p comes from 9999 permutations of the winter AL values (rolling SD
+# redone), which keeps the trend's own smoothness; the AL is an independent
+# input. The correlation with SST AR(1) has no test: the flux responses are
+# regressions on the same winter SST anomalies, and in the budget they sum
+# to winter-to-winter persistence (Section 35a), so that correlation is
+# partly built in.
+# Caveat: the inputs are 15-winter window statistics, so each is smooth and
+# its errors are autocorrelated, which DFA's independent observation errors
+# do not allow for; AICc then favours richer models, and the loadings' CIs
+# are too narrow. The trends are a summary, not a test.
+# Requires Sections 34-35 (fr.long, nm_perm_sd) and 22 (dfa.control).
+
+dfa.fr.series <- list(GOA = c("b.turb.SepFeb", "b.turb.MarAug", "b.sw.MarAug", "b.lw.MarAug"),
+                      EBS = c("b.turb.SepFeb", "b.turb.MarAug", "b.sw.MarAug", "b.lw.MarAug",
+                              "b.ice.MarMay", "ice.NDJFM"))
+dfa.fr.labels <- c(b.turb.SepFeb = "Turbulent, Sep-Feb", b.turb.MarAug = "Turbulent, Mar-Aug",
+                   b.sw.MarAug = "Shortwave, Mar-Aug", b.lw.MarAug = "Longwave, Mar-Aug",
+                   b.ice.MarMay = "Spring ice per K", ice.NDJFM = "Winter ice fraction")
+dfa.fr.data <- fr.long                                # the record Section 35(d) used
+dfa.fr.ends <- sort(unique(dfa.fr.data$end))
+dfa.fr.R <- c("diagonal and equal", "diagonal and unequal", "equalvarcov")
+
+fit_dfa_fr <- function(y) {
+  grid <- expand.grid(m = 1:2, R = dfa.fr.R, stringsAsFactors = FALSE)
+  fits <- lapply(seq_len(nrow(grid)), function(i)
+    MARSS::MARSS(y, model = list(A = "zero", R = grid$R[i], m = grid$m[i]), form = "dfa",
+                 z.score = TRUE, control = dfa.control, silent = TRUE))
+  grid$AICc <- sapply(fits, function(f) f$AICc)
+  grid$converged <- sapply(fits, function(f) f$convergence == 0)
+  grid$min.eig.R <- sapply(fits, function(f)
+    min(eigen(coef(f, type = "matrix")$R, symmetric = TRUE, only.values = TRUE)$values))
+  grid$usable <- grid$converged & grid$min.eig.R > 0.01
+  grid$dAICc <- grid$AICc - min(grid$AICc[grid$usable])
+  best.i <- which(grid$usable)[which.min(grid$AICc[grid$usable])]
+  grid$selected <- seq_len(nrow(grid)) == best.i
+  list(selection = grid, fits = fits, best = fits[[best.i]], m = grid$m[best.i])
+}
+# Loadings and trends of a fit (varimax-rotated when m = 2), oriented so
+# each trend's loadings sum positive
+dfa_fr_parts <- function(fit, y) {
+  Z <- coef(fit, type = "matrix")$Z; x <- fit$states
+  if (ncol(Z) > 1) {
+    H <- varimax(Z)$rotmat
+    Z <- Z %*% H; x <- solve(H) %*% x
+  }
+  s <- sign(colSums(Z)); s[s == 0] <- 1
+  Z <- sweep(Z, 2, s, "*"); x <- sweep(x, 1, s, "*")
+  list(loadings = data.frame(series = rep(rownames(y), ncol(Z)), trend = rep(seq_len(ncol(Z)), each = nrow(Z)),
+                             loading = as.vector(Z)),
+       trends = data.frame(end = rep(as.integer(colnames(y)), each = nrow(x)), trend = rep(seq_len(nrow(x)), ncol(x)),
+                           value = as.vector(x)))
+}
+
+set.seed(38)
+dfa.fr.perm <- nm_perm_sd(dfa.fr.ends)
+dfa.fr <- lapply(c("GOA", "EBS"), function(reg) {
+  d <- filter(dfa.fr.data, region == reg) %>% arrange(end)
+  y <- t(as.matrix(d[, dfa.fr.series[[reg]]])); colnames(y) <- d$end
+  message("DFA, ", reg, ": ", nrow(y), " series x ", ncol(y), " windows (", min(d$end), "-", max(d$end), ")")
+  f <- fit_dfa_fr(y)
+  parts <- lapply(1:2, function(m) {
+    i <- which(f$selection$m == m & f$selection$usable)
+    if (!length(i)) return(NULL)
+    i <- i[which.min(f$selection$AICc[i])]
+    p <- dfa_fr_parts(f$fits[[i]], y)
+    p$loadings$model <- p$trends$model <- paste0(m, "-trend")
+    p
+  })
+  parts <- parts[!sapply(parts, is.null)]
+  loadings <- bind_rows(lapply(parts, `[[`, "loadings")) %>% mutate(region = reg)
+  trends   <- bind_rows(lapply(parts, `[[`, "trends")) %>% mutate(region = reg)
+  # orient each trend to correlate positively with AL SD
+  orient <- trends %>% group_by(model, trend) %>% arrange(end, .by_group = TRUE) %>%
+    summarise(s = sign(cor(value, dfa.fr.perm$obs)), .groups = "drop")
+  trends   <- left_join(trends, orient, by = c("model", "trend")) %>% mutate(value = s * value) %>% select(-s)
+  loadings <- left_join(loadings, orient, by = c("model", "trend")) %>% mutate(loading = s * loading) %>% select(-s)
+  ar1 <- d$ar1
+  cors <- trends %>% group_by(model, trend) %>% arrange(end, .by_group = TRUE) %>%
+    summarise(r.AL.sd = cor(value, dfa.fr.perm$obs),
+              p.AL.sd = (1 + sum(abs(cor(value, dfa.fr.perm$perm)) >= abs(r.AL.sd))) / 10000,
+              r.SST.ar1 = cor(value, ar1), .groups = "drop") %>%
+    mutate(region = reg)
+  list(selection = mutate(f$selection, region = reg), loadings = loadings, trends = trends, cors = cors)
+})
+dfa.fr.sel  <- bind_rows(lapply(dfa.fr, `[[`, "selection"))
+dfa.fr.load <- bind_rows(lapply(dfa.fr, `[[`, "loadings"))
+dfa.fr.tr   <- bind_rows(lapply(dfa.fr, `[[`, "trends"))
+dfa.fr.cor  <- bind_rows(lapply(dfa.fr, `[[`, "cors"))
+# For reference: AL SD vs SST AR(1) on the same windows
+dfa.fr.ref <- dfa.fr.data %>% group_by(region) %>% arrange(end, .by_group = TRUE) %>%
+  summarise(r.AL.sd.SST.ar1 = cor(ar1, dfa.fr.perm$obs),
+            p.AL.sd = (1 + sum(abs(cor(ar1, dfa.fr.perm$perm)) >= abs(r.AL.sd.SST.ar1))) / 10000, .groups = "drop")
+message("DFA model selection (AICc):")
+print(as.data.frame(mutate(dfa.fr.sel, across(where(is.double), ~ round(.x, 2)))))
+message("DFA trends vs AL SD (p from AL permutations) and SST AR(1) (descriptive):")
+print(as.data.frame(mutate(dfa.fr.cor, across(where(is.double), ~ round(.x, 3)))))
+message("Reference, SST AR(1) vs AL SD on the same windows:")
+print(as.data.frame(mutate(dfa.fr.ref, across(where(is.double), ~ round(.x, 3)))))
+dfa.fr.span <- sprintf("%d_%d", min(dfa.fr.ends) - 15L, max(dfa.fr.ends))
+write.csv(dfa.fr.sel,  sprintf("./Output/nonMLD_DFA_selection_%s.csv", dfa.fr.span), row.names = FALSE)
+write.csv(dfa.fr.load, sprintf("./Output/nonMLD_DFA_loadings_%s.csv", dfa.fr.span), row.names = FALSE)
+write.csv(dfa.fr.tr,   sprintf("./Output/nonMLD_DFA_trends_%s.csv", dfa.fr.span), row.names = FALSE)
+write.csv(dfa.fr.cor,  sprintf("./Output/nonMLD_DFA_trend_correlations_%s.csv", dfa.fr.span), row.names = FALSE)
+
+# --- Figure: loadings and trends of each region's selected model ----------------------
+# Left: loadings (z-scored series). Right: each trend with AL SD and SST
+# AR(1), all z-scored over the windows, for comparison.
+dfa.fr.best <- dfa.fr.sel %>% filter(selected) %>% transmute(region, model = paste0(m, "-trend"))
+dfa.fr.regions <- c(GOA = "Gulf of Alaska", EBS = "Eastern Bering Sea")
+dfa.fr.lp <- dfa.fr.load %>% semi_join(dfa.fr.best, by = c("region", "model")) %>%
+  mutate(region = factor(dfa.fr.regions[region], levels = dfa.fr.regions),
+         series = factor(dfa.fr.labels[series], levels = rev(dfa.fr.labels)),
+         trend = paste("Trend", trend))
+p.dfa.load <- ggplot(dfa.fr.lp, aes(x = loading, y = series)) +
+  geom_vline(xintercept = 0, colour = "grey70", linewidth = 0.25) +
+  geom_col(width = 0.6, fill = "grey35") +
+  facet_grid(region ~ trend, scales = "free_y", space = "free_y") +
+  scale_x_continuous(breaks = c(-0.3, 0, 0.3)) +
+  labs(x = "Loading", y = NULL, tag = "(a)") +
+  theme_grl() + theme(plot.tag = element_text(size = 9, face = "bold"))
+zs <- function(x) as.numeric(scale(x))
+dfa.fr.tp <- dfa.fr.tr %>% semi_join(dfa.fr.best, by = c("region", "model")) %>%
+  group_by(region, trend) %>% arrange(end, .by_group = TRUE) %>%
+  mutate(value = zs(value)) %>% ungroup() %>%
+  left_join(transmute(dfa.fr.data, region, end, ar1, AL.sd), by = c("region", "end")) %>%
+  group_by(region, trend) %>% mutate(ar1 = zs(ar1), AL.sd = zs(AL.sd)) %>% ungroup() %>%
+  pivot_longer(c(value, ar1, AL.sd), names_to = "series") %>%
+  left_join(dfa.fr.cor %>% semi_join(dfa.fr.best, by = c("region", "model")) %>% select(region, trend, r.AL.sd, p.AL.sd, r.SST.ar1),
+            by = c("region", "trend")) %>%
+  mutate(panel = sprintf("%s, trend %d", region, trend),
+         series = factor(c(value = "DFA trend", ar1 = "SST AR(1)", AL.sd = "AL SLP SD")[series],
+                         levels = c("DFA trend", "SST AR(1)", "AL SLP SD")))
+dfa.fr.tp$panel <- factor(dfa.fr.tp$panel, levels = unique(dfa.fr.tp$panel[order(match(dfa.fr.tp$region, names(dfa.fr.regions)), dfa.fr.tp$trend)]))
+dfa.fr.txt <- dfa.fr.tp %>% distinct(panel, r.AL.sd, p.AL.sd, r.SST.ar1) %>%
+  mutate(label = sprintf("r with AL SD %.2f (p = %.3f); with SST AR(1) %.2f", r.AL.sd, p.AL.sd, r.SST.ar1))
+p.dfa.tr <- ggplot(dfa.fr.tp, aes(x = end, y = value, colour = series, linetype = series, linewidth = series)) +
+  geom_hline(yintercept = 0, colour = "grey70", linewidth = 0.25) +
+  geom_line() +
+  geom_text(data = dfa.fr.txt, aes(x = min(dfa.fr.ends), y = Inf, label = label), inherit.aes = FALSE,
+            hjust = 0, vjust = 1.4, size = 6.5 / .pt) +
+  facet_wrap(~ panel, ncol = 1) +
+  scale_colour_manual(values = c("DFA trend" = "black", "SST AR(1)" = "grey50", "AL SLP SD" = "grey50"), name = NULL) +
+  scale_linetype_manual(values = c("DFA trend" = "solid", "SST AR(1)" = "solid", "AL SLP SD" = "dashed"), name = NULL) +
+  scale_linewidth_manual(values = c("DFA trend" = 0.8, "SST AR(1)" = 0.45, "AL SLP SD" = 0.45), name = NULL) +
+  scale_y_continuous(expand = expansion(mult = c(0.05, 0.25))) +
+  labs(x = "Last winter of the 15-winter window", y = "z-score", tag = "(b)") +
+  theme_grl() +
+  theme(plot.tag = element_text(size = 9, face = "bold"), legend.position = "bottom",
+        legend.margin = margin(0, 0, 0, 0), legend.box.spacing = unit(1, "mm"))
+p.dfa.fr <- (p.dfa.load | p.dfa.tr) + plot_layout(widths = c(1, 1.5))
+ggsave(sprintf("./Figures/NonMLD_DFA_%s.png", dfa.fr.span), plot = p.dfa.fr,
+       width = grl.width.full, height = 6.2, dpi = 400, bg = "white")
+message(sprintf("Saved: Figures/NonMLD_DFA_%s.png", dfa.fr.span))
+
+# ============================================================
+# SECTION 39: NONSTATIONARITY IN THE NON-MLD DFA RELATIONSHIPS
+# ============================================================
+# Do the relationships among the surface-flux response series of Section
+# 38 change over time -- e.g. with climate change? For each region, on the
+# full record (windows ending 1965-2026) and the selected 2-trend model:
+#  (a) Rolling correlations between each series and each DFA trend, in
+#      centred spans of 21 windows (15 and 31 as a check).
+#  (b) A break: the window-end year that splits the record into two eras
+#      (>= 20 windows each) whose series-trend correlations differ most
+#      (sum of squared differences over all series and both trends).
+#  (c) DFA fitted to each era separately (1 and 2 trends, AICc, as Section
+#      38), the era trends matched to the full-record trends by loading
+#      congruence, and the loadings compared (Tucker's congruence; 0.95 or
+#      more is "equal", below 0.85 "not similar"; Lorenzo-Seva & ten Berge
+#      2006), with the share of variance the era trends explain.
+# The null for (a) and (b) is a stationary relationship: each z-scored
+# series is rebuilt as its full-record regression on the two trends plus its
+# residual, phase-randomised (999 surrogates; the same random phases for
+# every series, so the residuals keep their smoothness and their cross-
+# correlation). The rolling correlations of those surrogates vary only by
+# chance; the observed ones are tested against them: (a) by the SD of the
+# rolling correlation over time, (b) by the maximum break statistic over
+# all candidate years, so choosing the break is part of the null. (c) is
+# descriptive.
+# Caveats: the inputs are 15-winter window statistics, so 62 windows hold
+# only about 4 independent samples; and ERA5 changes in 1979, when
+# satellite data (and satellite sea ice) enter, so a change near 1979 --
+# above all in the EBS ice-related series -- may be an observing-system
+# change rather than a climate-driven one.
+# Requires Section 38 run on the full record.
+
+nst.W   <- 21
+nst.Ws  <- c(15, 21, 31)
+nst.B   <- 999
+nst.min <- 20                                     # windows per era, at least
+stopifnot(min(dfa.fr.ends) == 1965)               # the full record
+nst_roll <- function(x, y, W) {                   # centred rolling correlation
+  n <- length(x); h <- (W - 1) %/% 2
+  sapply(seq_len(n), function(i) if (i - h < 1 || i + h > n) NA else cor(x[(i - h):(i + h)], y[(i - h):(i + h)]))
+}
+nst_phase <- function(E) {                        # one phase randomisation for all columns of E
+  n <- nrow(E); m <- (n - 1) %/% 2
+  ph <- exp(1i * runif(m, 0, 2 * pi))
+  rot <- c(1, ph, if (n %% 2 == 0) 1, rev(Conj(ph)))
+  Re(mvfft(mvfft(E) * rot, inverse = TRUE)) / n
+}
+# Break statistic for each candidate year: sum over series and trends of the
+# squared difference in correlation between the two eras
+nst_breaks <- function(Y, tr, ends, cand) sapply(cand, function(b) {
+  e1 <- ends <= b; e2 <- !e1
+  sum((cor(Y[e1, ], tr[e1, ]) - cor(Y[e2, ], tr[e2, ]))^2)
+})
+
+set.seed(39)
+nst <- lapply(c("GOA", "EBS"), function(reg) {
+  d  <- filter(dfa.fr.data, region == reg) %>% arrange(end)
+  Y  <- scale(as.matrix(d[, dfa.fr.series[[reg]]]))
+  best <- filter(dfa.fr.best, region == reg)$model
+  tr <- dfa.fr.tr %>% filter(region == reg, model == best) %>% arrange(trend, end) %>%
+    select(trend, end, value) %>% pivot_wider(names_from = trend, values_from = value, names_prefix = "trend") %>%
+    arrange(end)
+  stopifnot(identical(tr$end, d$end))
+  Tm <- as.matrix(tr[, -1]); ends <- d$end
+  X  <- cbind(1, Tm)
+  fit <- X %*% solve(crossprod(X), crossprod(X, Y)); E <- Y - fit
+  cand <- ends[ends >= min(ends) + nst.min - 1 & ends <= max(ends) - nst.min]
+  pairs <- expand.grid(series = colnames(Y), trend = seq_len(ncol(Tm)), stringsAsFactors = FALSE)
+  roll_all <- function(Yx, W) sapply(seq_len(nrow(pairs)), function(k) nst_roll(Yx[, pairs$series[k]], Tm[, pairs$trend[k]], W))
+  obs <- lapply(setNames(nst.Ws, nst.Ws), function(W) roll_all(Y, W))
+  D.obs <- nst_breaks(Y, Tm, ends, cand)
+  sur <- replicate(nst.B, {
+    Ys <- fit + nst_phase(E); colnames(Ys) <- colnames(Y)
+    list(roll = lapply(setNames(nst.Ws, nst.Ws), function(W) roll_all(Ys, W)),
+         Dmax = max(nst_breaks(Ys, Tm, ends, cand)))
+  }, simplify = FALSE)
+  # (a) SD of each rolling correlation over time vs the surrogates
+  sd.test <- bind_rows(lapply(as.character(nst.Ws), function(W) {
+    sd.obs <- apply(obs[[W]], 2, sd, na.rm = TRUE)
+    sd.sur <- sapply(sur, function(s) apply(s$roll[[W]], 2, sd, na.rm = TRUE))
+    data.frame(region = reg, W = as.integer(W), pairs, r.full = diag(cor(Y[, pairs$series], Tm[, pairs$trend])),
+               sd.obs = sd.obs, sd.null = rowMeans(sd.sur),
+               p = (1 + rowSums(sd.sur >= sd.obs)) / (1 + nst.B))
+  }))
+  # pointwise null envelope of the main window
+  env <- bind_rows(lapply(seq_len(nrow(pairs)), function(k) {
+    v <- sapply(sur, function(s) s$roll[[as.character(nst.W)]][, k])
+    data.frame(region = reg, pairs[k, ], end = ends, r = obs[[as.character(nst.W)]][, k],
+               lo = apply(v, 1, quantile, 0.025, na.rm = TRUE), hi = apply(v, 1, quantile, 0.975, na.rm = TRUE))
+  }))
+  Dmax.sur <- sapply(sur, `[[`, "Dmax")
+  brk <- data.frame(region = reg, year = cand, D = D.obs, D.null95 = quantile(Dmax.sur, 0.95))
+  b.star <- cand[which.max(D.obs)]
+  list(sd.test = sd.test, env = env, brk = brk,
+       break.test = data.frame(region = reg, break.year = b.star, D.max = max(D.obs),
+                               p = (1 + sum(Dmax.sur >= max(D.obs))) / (1 + nst.B),
+                               era1 = sprintf("%d-%d", min(ends), b.star), era2 = sprintf("%d-%d", b.star + 1, max(ends))),
+       Y = Y, Tm = Tm, ends = ends, b.star = b.star)
+})
+names(nst) <- c("GOA", "EBS")
+nst.sd    <- bind_rows(lapply(nst, `[[`, "sd.test")) %>% group_by(W) %>% mutate(q = p.adjust(p, "BH")) %>% ungroup()
+nst.env   <- bind_rows(lapply(nst, `[[`, "env"))
+nst.brk   <- bind_rows(lapply(nst, `[[`, "brk"))
+nst.break <- bind_rows(lapply(nst, `[[`, "break.test"))
+message("Rolling series-trend correlations: SD over time vs stationary surrogates (q: BH over the 20 pairs):")
+print(as.data.frame(mutate(nst.sd, across(where(is.double), ~ round(.x, 3)))))
+message("Break between eras (maximum over candidate years, tested against the surrogates' maximum):")
+print(as.data.frame(mutate(nst.break, across(where(is.double), ~ round(.x, 3)))))
+
+# --- (c) DFA by era -----------------------------------------------------------------
+tucker <- function(a, b) sum(a * b) / sqrt(sum(a^2) * sum(b^2))
+nst.era <- lapply(c("GOA", "EBS"), function(reg) {
+  z <- nst[[reg]]
+  full.L <- dfa.fr.load %>% filter(region == reg, model == filter(dfa.fr.best, region == reg)$model) %>%
+    arrange(trend, match(series, colnames(z$Y)))
+  full.L <- matrix(full.L$loading, ncol = 2)
+  eras <- list(era1 = z$ends <= z$b.star, era2 = z$ends > z$b.star)
+  lapply(names(eras), function(en) {
+    k <- eras[[en]]
+    y <- t(z$Y[k, ]); colnames(y) <- z$ends[k]
+    f <- fit_dfa_fr(y)
+    # compare with 2-trend fits in every era, so the loadings line up
+    i2 <- which(f$selection$m == 2 & f$selection$usable)
+    i2 <- i2[which.min(f$selection$AICc[i2])]
+    p2 <- dfa_fr_parts(f$fits[[i2]], y)
+    L  <- matrix(p2$loadings$loading, ncol = 2)
+    # match era trends to the full-record trends: order and sign that maximise congruence
+    perms <- list(c(1, 2), c(2, 1))
+    sc <- sapply(perms, function(o) sum(abs(c(tucker(L[, o[1]], full.L[, 1]), tucker(L[, o[2]], full.L[, 2])))))
+    o  <- perms[[which.max(sc)]]
+    sg <- sign(c(tucker(L[, o[1]], full.L[, 1]), tucker(L[, o[2]], full.L[, 2])))
+    L  <- sweep(L[, o], 2, sg, "*")
+    x  <- sweep(matrix(p2$trends$value, nrow = 2)[o, , drop = FALSE], 1, sg, "*")
+    fitted <- t(coef(f$fits[[i2]], type = "matrix")$Z %*% f$fits[[i2]]$states)
+    list(selection = mutate(f$selection, region = reg, era = en),
+         loadings = data.frame(region = reg, era = en, series = rep(colnames(z$Y), 2), trend = rep(1:2, each = ncol(z$Y)),
+                               loading = as.vector(L)),
+         summary = data.frame(region = reg, era = en, years = sprintf("%d-%d", min(z$ends[k]), max(z$ends[k])),
+                              n.windows = sum(k), m.selected = f$m,
+                              var.explained = 1 - sum((t(y) - fitted)^2) / sum(t(scale(t(y), scale = FALSE))^2),
+                              congruence.trend1 = tucker(L[, 1], full.L[, 1]),
+                              congruence.trend2 = tucker(L[, 2], full.L[, 2])))
+  })
+})
+nst.era.load <- bind_rows(lapply(unlist(nst.era, recursive = FALSE), `[[`, "loadings"))
+nst.era.sum  <- bind_rows(lapply(unlist(nst.era, recursive = FALSE), `[[`, "summary"))
+nst.era.cong <- nst.era.load %>% group_by(region, trend) %>%
+  summarise(congruence.era1.era2 = tucker(loading[era == "era1"], loading[era == "era2"]), .groups = "drop")
+message("DFA by era (2-trend loadings, matched to the full-record trends):")
+print(as.data.frame(mutate(nst.era.sum, across(where(is.double), ~ round(.x, 3)))))
+print(as.data.frame(mutate(nst.era.cong, across(where(is.double), ~ round(.x, 3)))))
+write.csv(nst.sd, "./Output/nonMLD_nonstationarity_rolling_tests_1950_2026.csv", row.names = FALSE)
+write.csv(nst.break, "./Output/nonMLD_nonstationarity_break_1950_2026.csv", row.names = FALSE)
+write.csv(nst.era.load, "./Output/nonMLD_nonstationarity_era_loadings_1950_2026.csv", row.names = FALSE)
+write.csv(left_join(nst.era.sum, nst.era.cong %>% pivot_wider(names_from = trend, values_from = congruence.era1.era2,
+                                                            names_prefix = "congruence.eras.trend"), by = "region"),
+          "./Output/nonMLD_nonstationarity_era_summary_1950_2026.csv", row.names = FALSE)
+
+# --- Figure 1: rolling correlations against the stationary null ------------------------
+nst.regions <- c(GOA = "Gulf of Alaska", EBS = "Eastern Bering Sea")
+nst.pd <- nst.env %>%
+  left_join(filter(nst.sd, W == nst.W) %>% select(region, series, trend, p, q), by = c("region", "series", "trend")) %>%
+  mutate(panel = factor(sprintf("%s, trend %d", region, trend),
+                        levels = c("GOA, trend 1", "GOA, trend 2", "EBS, trend 1", "EBS, trend 2")),
+         series = factor(dfa.fr.labels[series], levels = dfa.fr.labels))
+nst.txt <- nst.pd %>% distinct(panel, series, p, q) %>%
+  mutate(label = ifelse(p < 0.01, "p < 0.01", sprintf("p = %.2f", p)))
+nst.vl <- nst.break %>% transmute(break.year, panel.region = region)
+p.nst <- ggplot(nst.pd, aes(x = end)) +
+  geom_ribbon(aes(ymin = lo, ymax = hi), fill = "grey85", na.rm = TRUE) +
+  geom_hline(yintercept = 0, colour = "grey60", linewidth = 0.25) +
+  geom_vline(data = mutate(nst.pd %>% distinct(panel, series), region = sub(",.*", "", panel)) %>%
+               left_join(nst.break, by = "region"),
+             aes(xintercept = break.year + 0.5), linetype = "dotted", linewidth = 0.35) +
+  geom_line(aes(y = r), linewidth = 0.55, na.rm = TRUE) +
+  geom_text(data = nst.txt, aes(x = 1966, y = -1, label = label), hjust = 0, vjust = 0, size = 6 / .pt) +
+  facet_grid(series ~ panel) +
+  scale_y_continuous(limits = c(-1, 1), breaks = c(-1, 0, 1)) +
+  scale_x_continuous(breaks = seq(1970, 2020, 25)) +
+  labs(x = sprintf("Centre of %d-window span (last winter of each 15-winter window)", nst.W),
+       y = "Rolling correlation with the DFA trend") +
+  theme_grl() + theme(strip.text.y = element_text(size = 6.5))
+ggsave("./Figures/NonMLD_nonstationarity_rolling_1950_2026.png", plot = p.nst,
+       width = grl.width.full, height = 7.4, dpi = 400, bg = "white")
+message("Saved: Figures/NonMLD_nonstationarity_rolling_1950_2026.png")
+
+# --- Figure 2: break statistic and era loadings ---------------------------------------
+p.nst.b <- ggplot(mutate(nst.brk, region = factor(nst.regions[region], levels = nst.regions)), aes(x = year, y = D)) +
+  geom_hline(aes(yintercept = D.null95), linetype = "dashed", colour = "grey40", linewidth = 0.35) +
+  geom_line(linewidth = 0.5) + geom_point(size = 0.8) +
+  facet_wrap(~ region, ncol = 1, scales = "free_y") +
+  labs(x = "Last window of era 1", y = "Change in series-trend correlations\nbetween eras (sum of squares)", tag = "(a)") +
+  theme_grl() + theme(plot.tag = element_text(size = 9, face = "bold"))
+nst.el <- nst.era.load %>%
+  left_join(nst.break %>% select(region, era1, era2), by = "region") %>%
+  mutate(era.label = ifelse(era == "era1", era1, era2),
+         era.label = factor(era.label, levels = unique(era.label[order(era)])),
+         era = factor(c(era1 = "Era 1", era2 = "Era 2")[era], levels = c("Era 1", "Era 2")),
+         series = factor(dfa.fr.labels[series], levels = rev(dfa.fr.labels)),
+         panel = factor(sprintf("%s, trend %d", region, trend),
+                        levels = c("GOA, trend 1", "GOA, trend 2", "EBS, trend 1", "EBS, trend 2")))
+nst.cl <- nst.era.cong %>% mutate(panel = factor(sprintf("%s, trend %d", region, trend), levels = levels(nst.el$panel)),
+                                  label = sprintf("congruence %.2f", congruence.era1.era2))
+p.nst.l <- ggplot(nst.el, aes(x = loading, y = series, fill = era)) +
+  geom_vline(xintercept = 0, colour = "grey70", linewidth = 0.25) +
+  geom_col(position = position_dodge(width = 0.75), width = 0.7) +
+  geom_text(data = nst.cl, aes(x = -Inf, y = Inf, label = label), inherit.aes = FALSE,
+            hjust = -0.05, vjust = 1.3, size = 6 / .pt) +
+  facet_wrap(~ panel, ncol = 2, scales = "free_y") +
+  scale_fill_manual(values = c("Era 1" = "grey70", "Era 2" = "grey20"), name = NULL) +
+  scale_x_continuous(breaks = c(-0.5, 0, 0.5)) +
+  labs(x = "Loading (2-trend DFA fitted to each era)", y = NULL, tag = "(b)") +
+  theme_grl() + theme(plot.tag = element_text(size = 9, face = "bold"), legend.position = "bottom",
+                      legend.margin = margin(0, 0, 0, 0), legend.box.spacing = unit(1, "mm"))
+p.nst2 <- (p.nst.b | p.nst.l) + plot_layout(widths = c(1, 2))
+ggsave("./Figures/NonMLD_nonstationarity_eras_1950_2026.png", plot = p.nst2,
+       width = grl.width.full, height = 5.6, dpi = 400, bg = "white")
+message("Saved: Figures/NonMLD_nonstationarity_eras_1950_2026.png")
+
+# ============================================================
+# SECTION 40: DFA TRENDS AS A LINK BETWEEN AL SD AND SST AR(1);
+#             11- vs 15-WINTER WINDOWS
+# ============================================================
+# Do the latent trends of the surface-flux response series (Sections 38-39)
+# account for SST AR(1)? Multiple regression of SST AR(1) on DFA trends 1
+# and 2 (z-scored):
+#   - GOA: the full record (ERA5 1950-2026)
+#   - EBS: windows ending 2000-2026 only, the era after Section 39's break,
+#     with the DFA refitted to that period (2 trends)
+# Significance by randomisation: 9999 surrogate SST AR(1) series, each the
+# rolling AR(1) of a stationary AR(1) winter SST series with the region's
+# detrended lag-1 autocorrelation over 1951-2026 (detrended and rolled as
+# the data), regressed on the observed trends. This keeps the response's
+# smoothness from overlapping windows; p is the share of surrogates with an
+# R2 (or |t|) at least as large. As a link from AL SD: each trend's r with
+# AL SD (AL permutations) and the AL SD coefficient on SST AR(1) without
+# and with the trends. Caveat: the flux responses are regressions on the
+# same SST anomalies that make up SST AR(1) and, in the budget, sum to
+# persistence, so part of the fit is built in -- the randomisation tests
+# against chance, not against that dependence.
+# Window length: the whole pipeline (flux responses, SST AR(1), AL SD, DFA,
+# regression) is run with 15- and 11-winter windows. 11-winter windows are
+# judged by (i) whether they keep the 15-winter patterns: each series
+# correlated with its 15-winter version at the same window centre, and the
+# DFA loadings' congruence; and (ii) what they gain: independent windows
+# (winters / W), the effective sample size of SST AR(1) from its lag-1
+# autocorrelation, and its signal-to-noise ratio (SD of the observed series
+# over the sampling SD of the surrogates').
+# Requires Sections 34-35 (fr.long.src at 1950-2026) and 38.
+
+lk.Ws <- c(15L, 11L)
+lk.B  <- 9999
+lk.ebs.from <- 2000L
+stopifnot(identical(fr.long.period, c(1950L, 2026L)))
+lk.winters <- (fr.long.period[1] + 1L):fr.long.period[2]        # complete winters 1951-2026
+
+# Window series for W-winter windows
+lk_series <- function(W) {
+  ends <- (fr.long.period[1] + W):fr.long.period[2]
+  al <- data.frame(end = fig4.al$year, AL.sd = roll_sd(fig4.al$SLP, width = W))
+  bind_rows(lapply(c("GOA", "EBS"), function(reg) {
+    e5 <- filter(fr.long.src, region == reg) %>% mutate(turb = lh + sh)
+    data.frame(W = W, region = reg,
+               bind_rows(lapply(ends, fr_window, s = fr_seasonal(e5, period = fr.long.period), d.raw = e5, W = W)),
+               ar1 = nm_ar1(e5, ends, W = W))
+  })) %>% left_join(al, by = "end")
+}
+lk.ser <- bind_rows(lapply(lk.Ws, lk_series))
+
+# Region SST lag-1 autocorrelation for the surrogates
+lk.phi <- sapply(c(GOA = "GOA", EBS = "EBS"), function(reg) {
+  w <- filter(fr.long.src, region == reg) %>% mutate(win = ifelse(month %in% c(11, 12), year + 1L, year)) %>%
+    filter(month %in% nm.winmo) %>% group_by(win) %>% filter(n() == 5) %>% summarise(sst = mean(sst), .groups = "drop")
+  stopifnot(identical(w$win, lk.winters))
+  acf(detrend_lin(w$sst), lag.max = 1, plot = FALSE)$acf[2]
+})
+set.seed(40)
+lk.sur <- lapply(c(GOA = "GOA", EBS = "EBS"), function(reg) {      # stationary AR(1) winter SST
+  n <- length(lk.winters); phi <- lk.phi[[reg]]
+  S <- matrix(rnorm(lk.B * n), lk.B)
+  S[, 1] <- S[, 1] / sqrt(1 - phi^2)
+  for (t in 2:n) S[, t] <- phi * S[, t - 1] + S[, t]
+  detrend_rows(S)
+})
+
+lk.fits <- list(); lk.res <- list(); lk.tr <- list(); lk.load <- list()
+for (W in lk.Ws) for (reg in c("GOA", "EBS")) {
+  d <- filter(lk.ser, W == !!W, region == reg) %>% arrange(end)
+  if (reg == "EBS") d <- filter(d, end >= lk.ebs.from)
+  y <- t(as.matrix(d[, dfa.fr.series[[reg]]])); colnames(y) <- d$end
+  message(sprintf("Section 40: %s, %d-winter windows, %d windows (%d-%d): DFA...", reg, W, ncol(y), min(d$end), max(d$end)))
+  f <- fit_dfa_fr(y)
+  i2 <- which(f$selection$m == 2 & f$selection$usable); i2 <- i2[which.min(f$selection$AICc[i2])]
+  p2 <- dfa_fr_parts(f$fits[[i2]], y)
+  Tm <- matrix(p2$trends$value, ncol = 2, byrow = TRUE)      # windows x trends
+  Lm <- matrix(p2$loadings$loading, ncol = 2)
+  s  <- sign(cor(Tm, d$AL.sd)); s[s == 0] <- 1                 # orient to correlate positively with AL SD
+  Tm <- sweep(Tm, 2, s, "*"); Lm <- sweep(Lm, 2, s, "*")
+  key <- sprintf("%s.%d", reg, W)
+  lk.fits[[key]] <- mutate(f$selection, region = reg, W = W)
+  lk.tr[[key]]   <- data.frame(region = reg, W = W, end = d$end, trend1 = Tm[, 1], trend2 = Tm[, 2], ar1 = d$ar1, AL.sd = d$AL.sd)
+  lk.load[[key]] <- data.frame(region = reg, W = W, series = rep(rownames(y), 2), trend = rep(1:2, each = nrow(y)),
+                               loading = as.vector(Lm))
+  # Regression of SST AR(1) on the trends, and its randomisation
+  X  <- cbind(1, scale(Tm)); XtXi <- solve(crossprod(X)); dfr <- nrow(X) - 3
+  ols <- function(Y) {                                          # Y: windows x columns
+    Bh <- XtXi %*% crossprod(X, Y); res <- Y - X %*% Bh
+    s2 <- colSums(res^2) / dfr
+    list(b = Bh, t = Bh / sqrt(outer(diag(XtXi), s2)),
+         R2 = 1 - colSums(res^2) / colSums(sweep(Y, 2, colMeans(Y))^2))
+  }
+  o  <- ols(matrix(d$ar1))
+  Rs <- roll_ar1_rows(lk.sur[[reg]], width = W)                 # surrogates x windows ending (1950 + W):2026
+  ends.all <- (fr.long.period[1] + W):fr.long.period[2]
+  Ys <- t(Rs[, match(d$end, ends.all)])
+  os <- ols(Ys)
+  # Link from AL SD: trends vs AL SD (AL permutations), and AL SD's coefficient on AR(1) without/with trends
+  perm <- nm_perm_sd(d$end, B = lk.B, seed = 40, W = W)
+  stopifnot(isTRUE(all.equal(cor(perm$obs, d$AL.sd), 1)))
+  rp <- function(v) { r <- cor(v, perm$obs); c(r = r, p = (1 + sum(abs(cor(v, perm$perm)) >= abs(r))) / (1 + lk.B)) }
+  a0 <- lm(scale(d$ar1) ~ scale(d$AL.sd)); a1 <- lm(scale(d$ar1) ~ scale(d$AL.sd) + scale(Tm))
+  lk.res[[key]] <- data.frame(
+    region = reg, W = W, windows = sprintf("%d-%d", min(d$end), max(d$end)), n.windows = nrow(d),
+    independent.windows = (max(d$end) - min(d$end) + W) / W,
+    R2 = o$R2, p.R2 = (1 + sum(os$R2 >= o$R2)) / (1 + lk.B),
+    b.trend1 = o$b[2], p.trend1 = (1 + sum(abs(os$t[2, ]) >= abs(o$t[2]))) / (1 + lk.B),
+    b.trend2 = o$b[3], p.trend2 = (1 + sum(abs(os$t[3, ]) >= abs(o$t[3]))) / (1 + lk.B),
+    r.trend1.AL.sd = rp(Tm[, 1])[["r"]], p.trend1.AL.sd = rp(Tm[, 1])[["p"]],
+    r.trend2.AL.sd = rp(Tm[, 2])[["r"]], p.trend2.AL.sd = rp(Tm[, 2])[["p"]],
+    r.ar1.AL.sd = rp(d$ar1)[["r"]], p.ar1.AL.sd = rp(d$ar1)[["p"]],
+    beta.AL.sd.alone = unname(coef(a0)[2]), beta.AL.sd.with.trends = unname(coef(a1)[2]),
+    R2.null.median = median(os$R2), R2.null.95 = quantile(os$R2, 0.95),
+    # how informative the window length is
+    ar1.lag1 = acf(d$ar1, lag.max = 1, plot = FALSE)$acf[2],
+    ar1.snr = sd(d$ar1) / mean(apply(Ys, 2, sd)))
+  lk.res[[key]]$ar1.n.eff <- with(lk.res[[key]], n.windows * (1 - ar1.lag1) / (1 + ar1.lag1))
+}
+lk.res  <- bind_rows(lk.res); lk.tr <- bind_rows(lk.tr); lk.load <- bind_rows(lk.load); lk.fits <- bind_rows(lk.fits)
+message("SST AR(1) ~ DFA trends 1 + 2 (p from 9999 surrogate SST AR(1) series):")
+print(as.data.frame(mutate(lk.res, across(where(is.double), ~ round(.x, 3)))))
+
+# --- 11- vs 15-winter windows: are the patterns kept? -------------------------------
+# Series compared at the same window centre (end - (W - 1) / 2), full record
+lk.centre <- lk.ser %>% mutate(centre = end - (W - 1) / 2)
+lk.keep.series <- bind_rows(lapply(c("GOA", "EBS"), function(reg) {
+  vars <- c("ar1", "AL.sd", dfa.fr.series[[reg]])
+  a <- filter(lk.centre, region == reg, W == 15); b <- filter(lk.centre, region == reg, W == 11)
+  k <- intersect(a$centre, b$centre)
+  data.frame(region = reg, series = vars, n.centres = length(k),
+             r.W11.W15 = sapply(vars, function(v) cor(a[[v]][match(k, a$centre)], b[[v]][match(k, b$centre)])))
+}))
+# DFA loadings and trends: W = 11 matched to W = 15 by congruence
+lk.keep.dfa <- bind_rows(lapply(c("GOA", "EBS"), function(reg) {
+  L15 <- matrix(filter(lk.load, region == reg, W == 15)$loading, ncol = 2)
+  L11 <- matrix(filter(lk.load, region == reg, W == 11)$loading, ncol = 2)
+  perms <- list(c(1, 2), c(2, 1))
+  sc <- sapply(perms, function(o) abs(tucker(L11[, o[1]], L15[, 1])) + abs(tucker(L11[, o[2]], L15[, 2])))
+  o <- perms[[which.max(sc)]]
+  t15 <- filter(lk.tr, region == reg, W == 15) %>% mutate(centre = end - 7)
+  t11 <- filter(lk.tr, region == reg, W == 11) %>% mutate(centre = end - 5)
+  k <- intersect(t15$centre, t11$centre)
+  bind_rows(lapply(1:2, function(j) data.frame(
+    region = reg, trend.W15 = j, trend.W11 = o[j],
+    congruence = tucker(L11[, o[j]], L15[, j]),
+    r.trend = cor(t15[[paste0("trend", j)]][match(k, t15$centre)], t11[[paste0("trend", o[j])]][match(k, t11$centre)]))))
+}))
+message("11- vs 15-winter windows: series at the same window centre, and DFA loadings and trends:")
+print(as.data.frame(mutate(lk.keep.series, across(where(is.double), ~ round(.x, 3)))), row.names = FALSE)
+print(as.data.frame(mutate(lk.keep.dfa, across(where(is.double), ~ round(.x, 3)))), row.names = FALSE)
+write.csv(lk.res, "./Output/nonMLD_trend_regression_W11_W15.csv", row.names = FALSE)
+write.csv(lk.keep.series, "./Output/nonMLD_window_length_series_W11_vs_W15.csv", row.names = FALSE)
+write.csv(lk.keep.dfa, "./Output/nonMLD_window_length_DFA_W11_vs_W15.csv", row.names = FALSE)
+write.csv(lk.fits, "./Output/nonMLD_trend_regression_DFA_selection.csv", row.names = FALSE)
+
+# --- Figure 1: SST AR(1) and its fit from the DFA trends ---------------------------------
+lk_fp <- function(p) ifelse(p < 0.001, "< 0.001", sprintf("= %.3f", p))
+lk.fit <- lk.tr %>% group_by(region, W) %>%
+  mutate(fitted = fitted(lm(ar1 ~ trend1 + trend2))) %>% ungroup() %>%
+  pivot_longer(c(ar1, fitted), names_to = "series") %>%
+  mutate(series = factor(c(ar1 = "SST AR(1)", fitted = "Fitted from DFA trends 1 + 2")[series],
+                         levels = c("SST AR(1)", "Fitted from DFA trends 1 + 2")),
+         panel = factor(sprintf("%s, %d-winter windows", region, W),
+                        levels = sprintf("%s, %d-winter windows", rep(c("GOA", "EBS"), 2), rep(lk.Ws, each = 2))))
+lk.lab <- lk.res %>% mutate(panel = factor(sprintf("%s, %d-winter windows", region, W), levels = levels(lk.fit$panel)),
+  label = sprintf("R2 = %.2f (p %s); trend 1 p %s, trend 2 p %s", R2, lk_fp(p.R2), lk_fp(p.trend1), lk_fp(p.trend2)))
+p.lk <- ggplot(lk.fit, aes(x = end, y = value, colour = series, linetype = series)) +
+  geom_line(linewidth = 0.55) +
+  geom_text(data = lk.lab, aes(x = -Inf, y = Inf, label = label), inherit.aes = FALSE,
+            hjust = -0.03, vjust = 1.4, size = 6.3 / .pt) +
+  facet_wrap(~ panel, ncol = 2, scales = "free") +
+  scale_colour_manual(values = c("SST AR(1)" = "black", "Fitted from DFA trends 1 + 2" = "grey45"), name = NULL) +
+  scale_linetype_manual(values = c("SST AR(1)" = "solid", "Fitted from DFA trends 1 + 2" = "22"), name = NULL) +
+  scale_y_continuous(expand = expansion(mult = c(0.05, 0.05))) +
+  labs(x = "Last winter of the window", y = "SST AR(1)") +
+  theme_grl() + theme(legend.position = "bottom", legend.margin = margin(0, 0, 0, 0), legend.box.spacing = unit(1, "mm"))
+ggsave("./Figures/NonMLD_trend_regression_W15_W11.png", plot = p.lk,
+       width = grl.width.full, height = 5.2, dpi = 400, bg = "white")
+message("Saved: Figures/NonMLD_trend_regression_W15_W11.png")
+
+# --- Figure 2: 11- vs 15-winter windows at the same window centre -----------------------
+lk.cmp <- bind_rows(
+  lk.centre %>% select(region, W, centre, ar1, AL.sd) %>% pivot_longer(c(ar1, AL.sd), names_to = "series"),
+  lk.tr %>% mutate(centre = end - (W - 1) / 2) %>% select(region, W, centre, trend1, trend2) %>%
+    pivot_longer(c(trend1, trend2), names_to = "series")) %>%
+  group_by(region, W, series) %>% mutate(value = as.numeric(scale(value))) %>% ungroup() %>%
+  mutate(series = factor(c(ar1 = "SST AR(1)", AL.sd = "AL SLP SD", trend1 = "DFA trend 1", trend2 = "DFA trend 2")[series],
+                         levels = c("SST AR(1)", "AL SLP SD", "DFA trend 1", "DFA trend 2")),
+         region = factor(c(GOA = "Gulf of Alaska", EBS = "Eastern Bering Sea")[region],
+                         levels = c("Gulf of Alaska", "Eastern Bering Sea")),
+         W = factor(paste(W, "winters"), levels = paste(lk.Ws, "winters")))
+lk.cmp.lab <- bind_rows(
+  lk.keep.series %>% filter(series %in% c("ar1", "AL.sd")) %>%
+    transmute(region, series = c(ar1 = "SST AR(1)", AL.sd = "AL SLP SD")[series], label = sprintf("r = %.2f", r.W11.W15)),
+  lk.keep.dfa %>% transmute(region, series = paste("DFA trend", trend.W15),
+                            label = sprintf("r = %.2f; loadings congruence %.2f", r.trend, congruence))) %>%
+  mutate(region = factor(c(GOA = "Gulf of Alaska", EBS = "Eastern Bering Sea")[region], levels = levels(lk.cmp$region)),
+         series = factor(series, levels = levels(lk.cmp$series)))
+p.lk.w <- ggplot(lk.cmp, aes(x = centre, y = value, colour = W)) +
+  geom_hline(yintercept = 0, colour = "grey70", linewidth = 0.25) +
+  geom_line(linewidth = 0.5) +
+  geom_text(data = lk.cmp.lab, aes(x = -Inf, y = Inf, label = label), inherit.aes = FALSE,
+            hjust = -0.1, vjust = 1.4, size = 6.3 / .pt) +
+  facet_grid(series ~ region, scales = "free_x") +
+  scale_colour_manual(values = setNames(c("black", "#7570B3"), paste(lk.Ws, "winters")), name = "Window") +
+  scale_y_continuous(expand = expansion(mult = c(0.05, 0.25))) +
+  labs(x = "Window centre (winter)", y = "z-score (within window length)") +
+  theme_grl() + theme(legend.position = "bottom", legend.margin = margin(0, 0, 0, 0), legend.box.spacing = unit(1, "mm"))
+ggsave("./Figures/NonMLD_window_length_W11_vs_W15.png", plot = p.lk.w,
+       width = grl.width.full, height = 6.6, dpi = 400, bg = "white")
+message("Saved: Figures/NonMLD_window_length_W11_vs_W15.png")
+
+# ============================================================
+# SECTION 41: SIDE QUESTION — EL NINO AND SUMMER BOTTOM-WATER pH (MOM6 NEP)
+# ============================================================
+# Prompt "Side question - El Nino and model pH" (2026-11-23): query summer
+# bottom-water pH from the MOM6 NEP hindcast, find the past El Nino events
+# the hindcast covers, and use their bottom pH anomalies to infer what the
+# El Nino now developing might do. ONI was +2.46 in Aug-Oct 2026, and NOAA
+# CPC's 12 Nov 2026 discussion expects a strong to very strong event through
+# Jan-Mar 2027, weakening in early 2027.
+#
+# Data (downloads.R Section 15):
+#   - COBALT bottom H+ (btm_htotal, mol/kg) -> in situ pH = -log10(H+), and
+#     bottom temperature (btm_temp). Jun-Aug means of the monthly fields,
+#     1993-2025 (33 summers), on the regular regrid.
+#   - Shelf = model sea-floor depth <= 200 m. The regrid has no static file,
+#     so deptho is binned from the native grid onto it; regrid cells without
+#     a native cell take the mean of their filled neighbours.
+#   - Regions: shelf cells inside the GOA and EBS polygons, area-weighted.
+#   - ONI (NOAA CPC, ERSSTv5). An El Nino episode is a run of >= 5
+#     overlapping 3-month seasons at >= +0.5. Its year 0 is the calendar year
+#     of the December nearest its peak; strength is from the peak (weak < 1.0,
+#     moderate < 1.5, strong < 2.0, very strong >= 2.0). Summer of year 0 =
+#     the developing summer (2026 now; past the hindcast's end). Summer of
+#     year +1 = the summer after the peak winter (2027 is the target).
+# Anomalies: each cell's and region's linear trend over 1993-2025 is removed
+# first, so acidification does not load onto the later events.
+# Significance: the composite of the standardized anomaly (mean over event
+# summers / SD of the detrended series) against 9999 detrended AR(1)
+# surrogates with the series' own lag-1 autocorrelation at the same event
+# years. This keeps serial dependence, e.g. the 2014-2019 warm run. Maps use
+# the same test per cell (surrogate nulls per lag-1 bin) and BH FDR.
+# Thermal part: in situ pH falls ~0.015 per degC of warming at fixed DIC
+# and alkalinity. The composite bottom-temperature anomaly times -0.015 is
+# the thermodynamic share; the rest is chemistry (DIC/alkalinity from
+# respiration, upwelling and cross-shelf exchange, ice melt, runoff).
+# Requires Section 1 (polygons).
+
+bp.files <- setNames(
+  sprintf("./Data/MOM6_NEP/%s.nep.full.hcast.monthly.regrid.r20260701.199301-202512.nc",
+          c("btm_htotal", "btm_temp")), c("pH", "temp"))
+bp.static   <- "./Data/MOM6_NEP/ocean_static.nep.r20250912.nc"
+bp.oni.file <- "./Data/cpc_oni_202611.txt"
+bp.cache    <- "./Data/MOM6_NEP/summer_bottom_pH_temp_shelf_cells.rds"
+bp.lon.rng  <- c(180, 236); bp.lat.rng <- c(50, 66)     # map box
+bp.shelf    <- 200          # m
+bp.months   <- 6:8          # Jun-Aug
+bp.dpH.dT   <- -0.015       # in situ pH per degC at fixed DIC and alkalinity
+bp.B        <- 9999
+bp.regions  <- c(GOA = "Gulf of Alaska shelf", EBS = "Eastern Bering Sea shelf")
+
+if (file.exists(bp.cache)) {
+  message("Loading cached summer bottom pH and temperature: ", bp.cache)
+  bp <- readRDS(bp.cache)
+} else {
+  nc  <- nc_open(bp.files[["temp"]])
+  lon <- as.vector(ncvar_get(nc, "lon")); lat <- as.vector(ncvar_get(nc, "lat"))
+  dt  <- as.Date("1993-01-01") + as.vector(ncvar_get(nc, "time"))
+  nc_close(nc)
+  nx <- length(lon); ny <- length(lat)
+  # Native deptho binned onto the regrid
+  s <- nc_open(bp.static)
+  nat <- data.frame(lon = to360(as.vector(ncvar_get(s, "geolon"))),
+                    lat = as.vector(ncvar_get(s, "geolat")),
+                    depth = as.vector(ncvar_get(s, "deptho")))
+  nc_close(s)
+  nat <- nat[complete.cases(nat), ]
+  ii <- round((nat$lon - lon[1]) / diff(lon[1:2])) + 1
+  jj <- round((nat$lat - lat[1]) / diff(lat[1:2])) + 1
+  ok <- ii >= 1 & ii <= nx & jj >= 1 & jj <= ny
+  agg <- tapply(nat$depth[ok], ii[ok] + (jj[ok] - 1) * nx, mean)
+  depth <- matrix(NA_real_, nx, ny); depth[as.integer(names(agg))] <- agg
+  shift <- function(m, di, dj) {
+    out <- matrix(NA_real_, nrow(m), ncol(m))
+    r <- max(1, 1 - di):min(nrow(m), nrow(m) - di)
+    k <- max(1, 1 - dj):min(ncol(m), ncol(m) - dj)
+    out[r, k] <- m[r + di, k + dj]; out
+  }
+  # Summer means, one year at a time (months are consecutive in the files)
+  yrs <- 1993:2025
+  summer_mean <- function(f, v, fun = identity) {
+    nc <- nc_open(f); on.exit(nc_close(nc))
+    sapply(yrs, function(y) {
+      t1 <- which(format(dt, "%Y-%m") == sprintf("%d-%02d", y, bp.months[1]))
+      stopifnot(identical(as.integer(format(dt[t1 + seq_along(bp.months) - 1], "%m")), bp.months))
+      a <- ncvar_get(nc, v, start = c(1, 1, t1), count = c(-1, -1, length(bp.months)))
+      as.vector(rowMeans(fun(a), dims = 2))
+    })
+  }
+  ph.all <- summer_mean(bp.files[["pH"]], "btm_htotal", function(h) -log10(h))
+  tb.all <- summer_mean(bp.files[["temp"]], "btm_temp")
+  # Regrid ocean cells with no native cell: neighbour means, up to 3 passes
+  wet <- matrix(rowSums(is.na(ph.all)) == 0, nx, ny)
+  for (pass in 1:3) {
+    gap <- wet & is.na(depth)
+    if (!any(gap)) break
+    nb <- sapply(as.data.frame(t(expand.grid(-1:1, -1:1))), function(d) as.vector(shift(depth, d[1], d[2])))
+    depth[gap] <- rowMeans(nb, na.rm = TRUE)[which(gap)]
+  }
+  g <- expand.grid(lon = lon, lat = lat)
+  keep <- which(as.vector(wet) & !is.na(as.vector(depth)) & as.vector(depth) <= bp.shelf &
+                g$lon >= bp.lon.rng[1] & g$lon <= bp.lon.rng[2] &
+                g$lat >= bp.lat.rng[1] & g$lat <= bp.lat.rng[2])
+  cells <- data.frame(g[keep, ], depth = as.vector(depth)[keep])
+  cells$region <- ifelse(inpoly_vec(cells$lon, cells$lat, goa.poly$lon, goa.poly$lat), "GOA",
+                  ifelse(inpoly_vec(cells$lon, cells$lat, ebs.poly$lon, ebs.poly$lat), "EBS", NA))
+  message(sprintf("Shelf cells (<= %d m) in the map box: %d; GOA %d, EBS %d; unfilled wet cells %d",
+                  bp.shelf, nrow(cells), sum(cells$region %in% "GOA"), sum(cells$region %in% "EBS"),
+                  sum(wet & is.na(depth))))
+  bp <- list(cells = cells, years = yrs, idx = keep, dates = dt,
+             dlon = diff(lon[1:2]), dlat = diff(lat[1:2]),
+             pH = ph.all[keep, , drop = FALSE], temp = tb.all[keep, , drop = FALSE])
+  rm(ph.all, tb.all)
+  saveRDS(bp, bp.cache)
+  message("Saved: ", bp.cache)
+}
+bp.years <- bp$years; bp.n <- length(bp.years)
+
+# Monthly shelf-region means (all months), for the Jul-Sep sensitivity check
+bp.mcache <- "./Output/MOM6_NEP_bottom_pH_temp_GOA_EBS_shelf_monthly.csv"
+bp.w <- cos(bp$cells$lat * pi / 180)
+if (file.exists(bp.mcache)) {
+  bp.monthly <- read.csv(bp.mcache)
+} else {
+  bp.k <- lapply(setNames(names(bp.regions), names(bp.regions)),
+                 function(reg) which(bp$cells$region %in% reg))
+  bp_month_means <- function(f, v, fun = identity) {
+    nc <- nc_open(f); on.exit(nc_close(nc))
+    t(sapply(seq_along(bp$dates), function(t) {
+      a <- fun(as.vector(ncvar_get(nc, v, start = c(1, 1, t), count = c(-1, -1, 1))))[bp$idx]
+      sapply(bp.k, function(k) sum(a[k] * bp.w[k]) / sum(bp.w[k]))
+    }))
+  }
+  ph.m <- bp_month_means(bp.files[["pH"]], "btm_htotal", function(h) -log10(h))
+  tb.m <- bp_month_means(bp.files[["temp"]], "btm_temp")
+  bp.monthly <- data.frame(year = as.integer(format(bp$dates, "%Y")),
+                           month = as.integer(format(bp$dates, "%m")),
+                           GOA.pH = ph.m[, "GOA"], EBS.pH = ph.m[, "EBS"],
+                           GOA.temp = tb.m[, "GOA"], EBS.temp = tb.m[, "EBS"])
+  write.csv(bp.monthly, bp.mcache, row.names = FALSE)
+  message("Saved: ", bp.mcache)
+}
+
+# --- Region series ------------------------------------------------------------
+bp_season <- function(months) {
+  bp.monthly %>% filter(month %in% months) %>% group_by(year) %>%
+    filter(n() == length(months)) %>% summarise(across(-month, mean), .groups = "drop") %>%
+    pivot_longer(-year, names_to = c("region", ".value"), names_sep = "\\.") %>%
+    group_by(region) %>%
+    mutate(pH.anom = detrend_lin(pH), temp.anom = detrend_lin(temp),
+           pH.thermal = bp.dpH.dT * temp.anom) %>%
+    ungroup() %>% arrange(region, year)
+}
+bp.reg <- bp_season(bp.months)
+# The cell cache gives the same Jun-Aug region means
+stopifnot(isTRUE(all.equal(
+  filter(bp.reg, region == "EBS")$pH,
+  colSums(bp$pH[bp$cells$region %in% "EBS", ] * bp.w[bp$cells$region %in% "EBS"]) /
+    sum(bp.w[bp$cells$region %in% "EBS"]))))
+write.csv(bp.reg, "./Output/MOM6_NEP_summer_bottom_pH_GOA_EBS.csv", row.names = FALSE)
+
+# --- El Nino episodes from the ONI -------------------------------------------
+bp.oni <- read.table(bp.oni.file, header = TRUE)
+bp.oni$mid <- match(bp.oni$SEAS, c("DJF", "JFM", "FMA", "MAM", "AMJ", "MJJ",
+                                   "JJA", "JAS", "ASO", "SON", "OND", "NDJ"))
+stopifnot(!anyNA(bp.oni$mid), all(diff(bp.oni$YR * 12 + bp.oni$mid) == 1))
+bp.run <- rle(bp.oni$ANOM >= 0.5)
+bp.end <- cumsum(bp.run$lengths); bp.start <- bp.end - bp.run$lengths + 1
+bp.ep <- bind_rows(lapply(which(bp.run$values & bp.run$lengths >= 5), function(i) {
+  r  <- bp.start[i]:bp.end[i]; pk <- r[which.max(bp.oni$ANOM[r])]
+  data.frame(start = paste(bp.oni$SEAS[bp.start[i]], bp.oni$YR[bp.start[i]]),
+             end   = paste(bp.oni$SEAS[bp.end[i]], bp.oni$YR[bp.end[i]]),
+             peak.season = paste(bp.oni$SEAS[pk], bp.oni$YR[pk]),
+             peak = bp.oni$ANOM[pk],
+             year0 = ifelse(bp.oni$mid[pk] >= 7, bp.oni$YR[pk], bp.oni$YR[pk] - 1L),
+             ongoing = bp.end[i] == nrow(bp.oni))
+})) %>%
+  mutate(strength = cut(round(peak, 1), c(0, 0.95, 1.45, 1.95, Inf),
+                        labels = c("weak", "moderate", "strong", "very strong")))
+bp.ev <- filter(bp.ep, year0 + 1 >= min(bp.years), year0 <= max(bp.years))
+message("El Nino episodes overlapping the hindcast summers:")
+print(bp.ev)
+bp.sets <- list(
+  "year 0"              = bp.ev$year0[bp.ev$year0 %in% bp.years],
+  "year +1"             = bp.ev$year0[bp.ev$year0 + 1 <= max(bp.years)] + 1L,
+  "year 0, very strong" = bp.ev$year0[bp.ev$strength == "very strong" & bp.ev$year0 %in% bp.years],
+  "year +1, very strong" = bp.ev$year0[bp.ev$strength == "very strong" & bp.ev$year0 + 1 <= max(bp.years)] + 1L)
+
+# --- Surrogate nulls ------------------------------------------------------------
+# Detrended Gaussian AR(1) series, standardized composite at the fixed years.
+bp_sur <- function(phi, B = bp.B, n = bp.n) {
+  e <- matrix(rnorm(B * n), B, n)
+  x <- matrix(0, B, n); x[, 1] <- e[, 1] / sqrt(1 - phi^2)
+  for (t in 2:n) x[, t] <- phi * x[, t - 1] + e[, t]
+  x <- detrend_rows(x)
+  x / apply(x, 1, sd)
+}
+bp_lag1 <- function(x) acf(x, lag.max = 1, plot = FALSE)$acf[2]
+bp_zcomp <- function(x, yrs) mean(x[match(yrs, bp.years)]) / sd(x)
+bp_composites <- function(reg.tab, season) bind_rows(lapply(names(bp.regions), function(reg) {
+  d <- filter(reg.tab, region == reg)
+  stopifnot(identical(d$year, bp.years))
+  phi <- bp_lag1(d$pH.anom); S <- bp_sur(phi)
+  phi.t <- bp_lag1(d$temp.anom); St <- bp_sur(phi.t)
+  bind_rows(lapply(names(bp.sets), function(nm) {
+    yrs <- bp.sets[[nm]]; i <- match(yrs, bp.years)
+    null  <- rowMeans(S[, i, drop = FALSE]);  z  <- bp_zcomp(d$pH.anom, yrs)
+    nullt <- rowMeans(St[, i, drop = FALSE]); zt <- bp_zcomp(d$temp.anom, yrs)
+    data.frame(season = season, region = reg, set = nm, n.events = length(yrs),
+               years = paste(yrs, collapse = " "),
+               pH.anom = mean(d$pH.anom[i]), pH.sd = sd(d$pH.anom), z = z,
+               p = (1 + sum(abs(null) >= abs(z))) / (1 + bp.B),
+               null.lo = unname(quantile(null, 0.025)) * sd(d$pH.anom),
+               null.hi = unname(quantile(null, 0.975)) * sd(d$pH.anom),
+               n.negative = sum(d$pH.anom[i] < 0),
+               temp.anom = mean(d$temp.anom[i]),
+               p.temp = (1 + sum(abs(nullt) >= abs(zt))) / (1 + bp.B),
+               pH.thermal = bp.dpH.dT * mean(d$temp.anom[i]),
+               pH.nonthermal = mean(d$pH.anom[i]) - bp.dpH.dT * mean(d$temp.anom[i]),
+               lag1.pH = phi, lag1.temp = phi.t)
+  }))
+}))
+set.seed(41)
+bp.comp <- bind_rows(bp_composites(bp.reg, "Jun-Aug"),
+                     bp_composites(bp_season(7:9), "Jul-Sep"))
+message("Summer bottom pH composites (detrended anomalies):")
+print(mutate(bp.comp, across(where(is.double), ~ signif(.x, 3))))
+write.csv(bp.comp, "./Output/MOM6_bottom_pH_ElNino_composites.csv", row.names = FALSE)
+
+# --- Linear ONI relation (all summers, El Nino and La Nina) -------------------
+# Summer y vs the ONI of the winter before it (DJF labelled y: Dec y-1 to
+# Feb y) for the year +1 effect, and vs the concurrent JJA ONI for year 0.
+bp.oni.yr <- function(seas) bp.oni$ANOM[bp.oni$SEAS == seas][match(bp.years, bp.oni$YR[bp.oni$SEAS == seas])]
+bp.lin <- bind_rows(lapply(names(bp.regions), function(reg) {
+  d <- filter(bp.reg, region == reg)
+  phi <- bp_lag1(d$pH.anom); S <- bp_sur(phi)
+  bind_rows(lapply(c("JJA", "DJF"), function(seas) {
+    o <- bp.oni.yr(seas); r <- cor(d$pH.anom, o)
+    rn <- as.vector(cor(t(S), o))
+    f <- lm(d$pH.anom ~ o)
+    data.frame(region = reg, oni = paste(seas, "ONI", ifelse(seas == "DJF", "(winter before)", "(same summer)")),
+               r = r, p = (1 + sum(abs(rn) >= abs(r))) / (1 + bp.B),
+               slope = unname(coef(f)[2]), resid.sd = sigma(f))
+  }))
+}))
+print(mutate(bp.lin, across(where(is.double), ~ signif(.x, 3))))
+write.csv(bp.lin, "./Output/MOM6_bottom_pH_ONI_regression.csv", row.names = FALSE)
+
+# --- Trend and the 2027 baseline ------------------------------------------------
+# Trend p from detrended-residual AR(1) surrogates (slope of noise alone);
+# 2027 range = OLS 95% prediction interval.
+set.seed(4142)
+bp_trend_p <- function(x) {
+  r <- detrend_lin(x); S <- bp_sur(bp_lag1(r)) * sd(r)
+  X <- cbind(1, seq_along(x)); b <- (solve(crossprod(X)) %*% t(X))[2, ]
+  (1 + sum(abs(S %*% b) >= abs(sum(b * x)))) / (1 + bp.B)
+}
+bp.trend <- bp.reg %>% group_by(region) %>%
+  summarise(pH.mean = mean(pH), trend.per.decade = 10 * coef(lm(pH ~ year))[2],
+            p.trend = bp_trend_p(pH),
+            pH.2025 = pH[year == 2025], anom.2025 = pH.anom[year == 2025],
+            trend.2027 = predict(lm(pH ~ year), data.frame(year = 2027)),
+            pi.2027.lo = predict(lm(pH ~ year), data.frame(year = 2027), interval = "prediction")[, "lwr"],
+            pi.2027.hi = predict(lm(pH ~ year), data.frame(year = 2027), interval = "prediction")[, "upr"],
+            interannual.sd = sd(pH.anom), .groups = "drop")
+print(mutate(bp.trend, across(where(is.double), ~ signif(.x, 4))))
+write.csv(bp.trend, "./Output/MOM6_bottom_pH_trend_2027_baseline.csv", row.names = FALSE)
+
+# --- Cell composites for the maps ---------------------------------------------
+bp.anom  <- detrend_rows(bp$pH)
+bp.sd    <- apply(bp.anom, 1, sd)
+bp.phi   <- rowSums(bp.anom[, -1] * bp.anom[, -bp.n]) / rowSums(bp.anom^2)
+bp.bin   <- pmin(pmax(round(bp.phi / 0.05) * 0.05, -0.5), 0.9)
+bp.map.sets <- c("year 0", "year +1")
+set.seed(4141)
+bp.null <- lapply(setNames(sort(unique(bp.bin)), sort(unique(bp.bin))), function(phi) {
+  S <- bp_sur(phi, B = 4999)
+  lapply(setNames(bp.map.sets, bp.map.sets), function(nm)
+    sort(abs(rowMeans(S[, match(bp.sets[[nm]], bp.years), drop = FALSE]))))
+})
+bp.cellmap <- bind_rows(lapply(bp.map.sets, function(nm) {
+  i <- match(bp.sets[[nm]], bp.years)
+  comp <- rowMeans(bp.anom[, i, drop = FALSE]); z <- abs(comp / bp.sd)
+  p <- numeric(length(z))
+  for (b in unique(bp.bin)) {
+    k <- which(bp.bin == b); nl <- bp.null[[as.character(b)]][[nm]]
+    p[k] <- (1 + length(nl) - findInterval(z[k], nl, left.open = TRUE)) / (1 + length(nl))
+  }
+  data.frame(set = nm, lon = bp$cells$lon, lat = bp$cells$lat, beta = comp,
+             pval = p, qval = p.adjust(p, "BH"))
+}))
+bp.cell.sum <- bp.cellmap %>%
+  mutate(region = rep(bp$cells$region, length(bp.map.sets))) %>%
+  group_by(set) %>%
+  summarise(cells = n(), share.negative = mean(beta < 0), raw.p.05 = sum(pval <= 0.05),
+            fdr.q.05 = sum(qval <= 0.05),
+            fdr.q.05.negative = sum(qval <= 0.05 & beta < 0), .groups = "drop")
+print(bp.cell.sum)
+write.csv(bp.cell.sum, "./Output/MOM6_bottom_pH_ElNino_map_summary.csv", row.names = FALSE)
+
+# --- Figure ---------------------------------------------------------------------
+# (a) Jun-Aug shelf bottom pH with its trend, El Nino summers marked by
+# strength, and the trend's 2027 value with its 95% prediction interval; the
+# three very strong events' year +1 anomalies are added to it (open purple).
+# (b) Per-event anomalies (detrended) for year 0 and year +1, with the
+# composite (black bar), the surrogate 95% range of a composite of that many
+# summers (grey) and the composite's thermal part (diamond, -0.015 x dT).
+# (c) Cell composites on the shelf (<= 200 m), with the count of cells at
+# FDR q <= 0.05.
+bp.str.col <- c("weak" = "#BCBDDC", "moderate" = "#9E9AC8", "strong" = "#756BB1",
+                "very strong" = "#3F007D")
+bp.marks <- bind_rows(
+  transmute(bp.ev, year = year0, timing = "year 0", strength),
+  transmute(bp.ev, year = year0 + 1L, timing = "year +1", strength)) %>%
+  filter(year %in% bp.years) %>%
+  mutate(timing = factor(timing, levels = c("year 0", "year +1")))
+bp.lab <- function(reg) factor(bp.regions[reg], levels = bp.regions)
+bp.ts <- bp.reg %>% mutate(region = bp.lab(region))
+bp.ts.ev <- inner_join(bp.ts, bp.marks, by = "year", relationship = "many-to-many")
+bp.fit <- bp.ts %>% group_by(region) %>%
+  reframe(fit = predict(lm(pH ~ year), data.frame(year = c(1993, 2027))), year = c(1993, 2027))
+bp.27 <- bp.trend %>% mutate(region = bp.lab(region), year = 2027)
+bp.27.an <- bp.ts %>% filter(year %in% bp.sets[["year +1, very strong"]]) %>%
+  select(region, year.an = year, pH.anom) %>%
+  left_join(select(bp.27, region, trend.2027), by = "region") %>%
+  mutate(year = 2027 + c(-0.35, 0, 0.35)[match(year.an, sort(unique(year.an)))],
+         pH = trend.2027 + pH.anom)
+bp.tlab <- bp.trend %>% mutate(region = bp.lab(region),
+  label = sprintf("trend %.3f per decade, p %s", trend.per.decade,
+                  ifelse(p.trend < 0.001, "< 0.001", sprintf("= %.3f", p.trend))))
+p.bp.ts <- ggplot(bp.ts, aes(x = year, y = pH)) +
+  geom_line(data = bp.fit, aes(y = fit), colour = "black", linewidth = 0.4) +
+  geom_line(colour = "grey55", linewidth = 0.3) +
+  geom_point(colour = "grey55", size = 0.9) +
+  geom_point(data = bp.ts.ev, aes(fill = strength, shape = timing), size = 2.1, stroke = 0.3) +
+  geom_errorbar(data = bp.27, aes(x = year, ymin = pi.2027.lo, ymax = pi.2027.hi),
+                inherit.aes = FALSE, width = 0.6, linewidth = 0.3) +
+  geom_point(data = bp.27, aes(x = year, y = trend.2027), inherit.aes = FALSE,
+             shape = 23, fill = "white", size = 2) +
+  geom_point(data = bp.27.an, aes(x = year, y = pH), inherit.aes = FALSE,
+             shape = 21, colour = bp.str.col[["very strong"]], fill = NA, size = 1.5, stroke = 0.5) +
+  geom_text(data = bp.tlab, aes(x = -Inf, y = -Inf, label = label), inherit.aes = FALSE,
+            hjust = -0.05, vjust = -0.6, size = 6.3 / .pt) +
+  facet_wrap(~ region, nrow = 1, scales = "free_y") +
+  scale_fill_manual(values = bp.str.col, name = "El Niño strength", drop = FALSE) +
+  scale_shape_manual(values = c("year 0" = 24, "year +1" = 21), name = "Summer") +
+  scale_x_continuous(breaks = seq(1995, 2025, 10)) +
+  guides(fill = guide_legend(override.aes = list(shape = 21, size = 2.4)),
+         shape = guide_legend(override.aes = list(fill = "grey70", size = 2.4))) +
+  geom_text(data = bp.27, aes(x = year, y = pi.2027.hi, label = "2027"), inherit.aes = FALSE,
+            vjust = -0.5, size = 6.3 / .pt) +
+  labs(x = NULL, y = "Jun-Aug bottom pH",
+       subtitle = paste0("Shelf (\u2264 200 m) means with linear trend. 2027: trend value (\u25c7) with 95% prediction ",
+                         "interval, and the trend plus each very strong event's year +1 anomaly (\u25cb).")) +
+  theme_grl() + theme(legend.position = "right", legend.box = "vertical",
+                      legend.margin = margin(0, 0, 0, 0), legend.box.spacing = unit(1, "mm"))
+
+bp.ev.pts <- bind_rows(lapply(c("year 0", "year +1"), function(nm)
+  bp.ts %>% filter(year %in% bp.sets[[nm]]) %>%
+    mutate(timing = nm,
+           event = if (nm == "year 0") year else year - 1L))) %>%
+  left_join(transmute(bp.ev, event = year0, strength), by = "event") %>%
+  mutate(timing = factor(timing, levels = c("year 0", "year +1")),
+         lab = sprintf("'%02d", year %% 100))
+bp.cmp.f <- bp.comp %>% filter(season == "Jun-Aug", set %in% c("year 0", "year +1")) %>%
+  mutate(region = bp.lab(region), timing = factor(set, levels = c("year 0", "year +1")),
+         x = as.numeric(timing),
+         plab = sprintf("p %s\n%d of %d < 0", ifelse(p < 0.001, "< 0.001", sprintf("= %.2f", p)),
+                        n.negative, n.events))
+p.bp.ev <- ggplot(bp.ev.pts, aes(x = as.numeric(timing), y = pH.anom)) +
+  geom_hline(yintercept = 0, colour = "grey70", linewidth = 0.25) +
+  geom_rect(data = bp.cmp.f, aes(xmin = x - 0.3, xmax = x + 0.3, ymin = null.lo, ymax = null.hi),
+            inherit.aes = FALSE, fill = "grey88") +
+  geom_segment(data = bp.cmp.f, aes(x = x - 0.3, xend = x + 0.3, y = pH.anom, yend = pH.anom),
+               inherit.aes = FALSE, linewidth = 0.7) +
+  geom_point(data = bp.cmp.f, aes(x = x + 0.38, y = pH.thermal), inherit.aes = FALSE,
+             shape = 23, fill = "white", size = 1.8, stroke = 0.4) +
+  ggrepel::geom_text_repel(aes(label = lab), size = 5.8 / .pt, colour = "grey30",
+                           position = ggrepel::position_nudge_repel(x = -0.13),
+                           direction = "y", segment.size = 0.15, min.segment.length = 0.1,
+                           seed = 41, max.overlaps = Inf) +
+  geom_point(aes(fill = strength), shape = 21, size = 2, stroke = 0.3,
+             position = position_nudge(x = 0.13)) +
+  geom_text(data = bp.cmp.f, aes(x = x + 0.34, y = -Inf, label = plab), inherit.aes = FALSE,
+            vjust = -0.25, size = 6 / .pt, lineheight = 0.9) +
+  facet_wrap(~ region, nrow = 1, scales = "free_y") +
+  scale_fill_manual(values = bp.str.col, guide = "none") +
+  scale_x_continuous(breaks = 1:2, labels = c("Year 0\n(developing summer)", "Year +1\n(summer after peak)"),
+                     limits = c(0.5, 2.55), expand = c(0, 0)) +
+  scale_y_continuous(expand = expansion(mult = c(0.05, 0.05))) +
+  labs(x = NULL, y = "Bottom pH anomaly (detrended)",
+       subtitle = paste0("Points: each El Ni\u00f1o's summer (labelled by year). Bar: composite mean. Grey: 95% range of ",
+                         "composites at the same years in AR(1) surrogates.\n\u25c7: thermal part of the composite ",
+                         "(\u22120.015 pH per \u00b0C \u00d7 composite bottom-temperature anomaly).")) +
+  theme_grl()
+
+bp.lim <- quantile(abs(bp.cellmap$beta), 0.98)
+bp.map.df <- bp.cellmap %>%
+  mutate(set = factor(c("year 0" = "Year 0 (developing summer)",
+                        "year +1" = "Year +1 (summer after peak)")[set],
+                      levels = c("Year 0 (developing summer)", "Year +1 (summer after peak)")))
+bp.map.lab <- bp.map.df %>% group_by(set) %>%
+  summarise(label = sprintf("%d of %d shelf cells at FDR q \u2264 0.05", sum(qval <= 0.05), n()),
+            .groups = "drop")
+bp.world <- map_data("world2")
+p.bp.map <- ggplot() +
+  geom_tile(data = bp.map.df, aes(x = lon, y = lat, fill = beta),
+            width = bp$dlon * 1.05, height = bp$dlat * 1.05) +
+  geom_polygon(data = bp.world, aes(x = long, y = lat, group = group),
+               fill = "grey85", colour = "grey40", linewidth = 0.15) +
+  geom_polygon(data = all.areas, aes(x = lon, y = lat, group = area),
+               fill = NA, colour = "black", linewidth = 0.35) +
+  geom_text(data = bp.map.lab, aes(x = Inf, y = Inf, label = label),
+            hjust = 1.04, vjust = 1.7, size = 6.3 / .pt) +
+  facet_wrap(~ set, nrow = 1) +
+  scale_fill_gradient2(low = "steelblue4", mid = "white", high = "darkorange4",
+                       midpoint = 0, limits = c(-bp.lim, bp.lim), oob = scales::squish,
+                       name = "Bottom pH\nanomaly") +
+  scale_x_continuous(breaks = seq(180, 230, 10), labels = lon_label, expand = c(0, 0)) +
+  scale_y_continuous(breaks = seq(50, 65, 5), labels = function(x) paste0(x, "\u00b0N"),
+                     expand = c(0, 0)) +
+  coord_rect(xlim = bp.lon.rng, ylim = bp.lat.rng, lat0 = 58) +
+  guides(fill = guide_colourbar(barheight = unit(22, "mm"), barwidth = unit(3, "mm"),
+                                frame.colour = "black", frame.linewidth = 0.3,
+                                ticks.colour = "black")) +
+  labs(x = NULL, y = NULL) +
+  theme_grl() + theme(legend.margin = margin(0, 0, 0, 0), legend.box.spacing = unit(1, "mm"),
+                      panel.grid.major = element_blank())
+p.bp <- (p.bp.ts / p.bp.ev / p.bp.map) +
+  plot_layout(heights = c(1, 1.1, 0.95)) +
+  plot_annotation(tag_levels = "a")
+ggsave("./Figures/MOM6_bottom_pH_ElNino.png", plot = p.bp,
+       width = grl.width.full, height = 7.6, dpi = 400, bg = "white")
+message("Saved: Figures/MOM6_bottom_pH_ElNino.png")
+
+# ============================================================
+# SECTION 42A: FOLLOW-UP TESTS 1 — WITHIN-WINDOW DETRENDING AND FORCED-SST
+#              REMOVAL: GOA AND EBS AR(1) SERIES
+# ============================================================
+# Prompt "Follow-up tests" (2026-12-03), from the H1 literature search in
+# Docs/Reset_AL_SD_AR1_hypotheses.pdf: forced decadal changes can look like
+# higher persistence (Klavans et al. 2025; Xing et al. 2025; Xu et al.
+# 2022). The AR(1) used so far removes one straight line over the whole
+# record and only the window mean inside each 15-winter window, so a forced
+# swing inside a window would raise AR(1). Sections 42A-B redo the AR(1)
+# four ways:
+#   base      full-record linear detrend, window mean removed (Figs. 2 and 4)
+#   win.dt    each 15-winter window detrended on its own straight line
+#   forced    minus a forced-SST estimate, with no other detrending: the
+#             unweighted mean of the 20 CMIP6 historical + SSP2-4.5 runs
+#             (Section 23, one member per model)
+#   forced.b  minus beta x that estimate, beta the OLS slope of the observed
+#             winter series on it over 1951-2026, in case models get the
+#             size of the forced signal wrong (Klavans et al. 2025)
+# Both alternatives lower AR(1) on average: a short window loses a degree of
+# freedom to its own trend line, and the forced estimate carries some
+# residual model noise. s42.bias gives the expected values for stationary
+# AR(1) series, so a uniform shift is not read as a change in pattern.
+# Region series: Fig. 2's ERA5 polygon means, Nov-Mar, winters 1951-2026.
+# For each variant: r with base; r with AL SD (Fig. 4; p from 9999
+# permutations of the winter AL series, as Section 34); and the trend over
+# windows ending 2008-2025, Section 33's span, with a Monte Carlo p from
+# 9999 stationary AR(1) surrogates processed the same way (as Section 33).
+# Requires Sections 21, 23 and 25 (the standard workspace).
+
+s42.w    <- 15
+s42.cols <- c(base = "black", win.dt = "#009E73", forced = "#CC79A7", forced.b = "#E69F00")
+s42.labs <- c(base     = "As in Figs. 2 and 4 (full-record detrend)",
+              win.dt   = "Each window detrended",
+              forced   = "CMIP6 forced estimate removed",
+              forced.b = "Forced estimate x beta removed")
+
+# Lag-1 autocorrelation of a window after removing its own straight line
+ar1_dt <- function(v) {
+  r <- residuals(lm(v ~ seq_along(v)))
+  sum(r[-1] * r[-length(r)]) / sum(r^2)
+}
+# The same for every row of a cells x winters matrix (vectorized)
+roll_ar1_rows_dt <- function(m, width = 15) {
+  nw <- ncol(m) - width + 1
+  out <- matrix(NA_real_, nrow(m), nw)
+  tt <- seq_len(width) - (width + 1) / 2
+  for (j in seq_len(nw)) {
+    w <- m[, j:(j + width - 1), drop = FALSE]
+    w <- w - rowMeans(w)
+    w <- w - outer(as.vector(w %*% tt) / sum(tt^2), tt)
+    out[, j] <- rowSums(w[, -width, drop = FALSE] * w[, -1, drop = FALSE]) / rowSums(w^2)
+  }
+  out
+}
+
+# --- Forced estimate for the two regions ---------------------------------------
+s42.forced <- cmip6.monthly %>%
+  filter(experiment == "hist_ssp245", month %in% c(11, 12, 1, 2, 3)) %>%
+  mutate(year = ifelse(month %in% c(11, 12), year + 1L, year)) %>%
+  pivot_longer(c(GOA, EBS), names_to = "region", values_to = "sst") %>%
+  group_by(model, region, year) %>% filter(n() == 5) %>%
+  summarise(sst = mean(sst), .groups = "drop") %>%
+  group_by(region, year) %>%
+  summarise(forced = mean(sst), n.models = n(), .groups = "drop")
+stopifnot(all(s42.forced$n.models[s42.forced$year %in% fig2.winter$year] == 20))
+
+# --- AR(1) four ways ---------------------------------------------------------
+s42.reg <- bind_rows(lapply(c("GOA", "EBS"), function(r) {
+  y <- fig2.winter[[r]]
+  f <- with(filter(s42.forced, region == r), forced[match(fig2.winter$year, year)])
+  stopifnot(!anyNA(y), !anyNA(f))
+  b <- unname(coef(lm(y ~ f))[2])
+  data.frame(region = r, year = fig2.winter$year, beta = b,
+             base     = roll_ar1_right(detrend_lin(y), s42.w),
+             win.dt   = roll_right(y, s42.w, ar1_dt),
+             forced   = roll_ar1_right(y - f, s42.w),
+             forced.b = roll_ar1_right(y - b * f, s42.w))
+}))
+# base must reproduce Figs. 2/4
+s42.chk <- s42.reg %>% inner_join(
+  pivot_longer(select(fig4.dat, year, GOA = GOA.ar1, EBS = EBS.ar1), c(GOA, EBS),
+               names_to = "region", values_to = "fig4"), by = c("region", "year"))
+stopifnot(max(abs(s42.chk$base - s42.chk$fig4)) < 1e-12)
+
+# --- Expected AR(1) for stationary series under each estimator -----------------
+set.seed(421)
+s42.bias <- bind_rows(lapply(c(0, 0.3, 0.6), function(phi) {
+  S <- matrix(rnorm(20000 * s42.w), 20000)
+  S[, 1] <- S[, 1] / sqrt(1 - phi^2)
+  for (t in 2:s42.w) S[, t] <- phi * S[, t - 1] + S[, t]
+  data.frame(phi = phi, mean.ar1.window.mean = mean(roll_ar1_rows(S, s42.w)),
+             mean.ar1.window.detrended = mean(roll_ar1_rows_dt(S, s42.w)))
+}))
+message("Mean 15-winter AR(1) estimate for stationary AR(1) series:")
+print(round(s42.bias, 3))
+
+# --- Statistics ---------------------------------------------------------------
+s42.vars <- names(s42.cols)
+s42.ends <- 2008:2025                                     # Section 33's window ends
+s42_perm <- function(ends, B = 9999, seed = 34) {        # as Section 34's nm_perm_sd
+  al.w <- fig4.al$SLP[match((min(ends) - (s42.w - 1)):max(ends), fig4.al$year)]
+  stopifnot(!anyNA(al.w))
+  set.seed(seed)
+  list(obs  = roll_sd(al.w, width = s42.w)[-(1:(s42.w - 1))],
+       perm = replicate(B, roll_sd(sample(al.w), width = s42.w)[-(1:(s42.w - 1))]))
+}
+# Trend per decade over the window ends, and its Monte Carlo p: stationary
+# AR(1) surrogates (lag-1 of the 1994-2025 winters) processed like the variant
+s42_trend <- function(y, v, x, r, B = 9999, seed = 42) {
+  yrs <- (min(s42.ends) - s42.w + 1):max(s42.ends)
+  z   <- with(fig2.winter, get(r)[match(yrs, year)])
+  if (v == "forced" || v == "forced.b") {
+    f <- with(filter(s42.forced, region == r), forced[match(yrs, year)])
+    z <- z - (if (v == "forced.b") s42.reg$beta[s42.reg$region == r][1] else 1) * f
+  } else z <- detrend_lin(z)
+  zc  <- z - mean(z)
+  phi <- min(max(sum(zc[-1] * zc[-length(zc)]) / sum(zc^2), -0.95), 0.95)
+  b <- coef(lm(y ~ x))[2]
+  set.seed(seed)
+  S <- matrix(rnorm(B * length(yrs)), B)
+  S[, 1] <- S[, 1] / sqrt(1 - phi^2)
+  for (t in 2:length(yrs)) S[, t] <- phi * S[, t - 1] + S[, t]
+  R <- if (v == "win.dt") roll_ar1_rows_dt(S, s42.w) else
+       roll_ar1_rows(if (v == "base") detrend_rows(S) else S, s42.w)
+  xc <- x - mean(x)
+  bs <- as.vector((R - rowMeans(R)) %*% xc) / sum(xc^2)
+  c(trend = unname(b), p = (1 + sum(abs(bs) >= abs(b))) / (1 + B))
+}
+s42.long <- s42.reg %>%
+  pivot_longer(all_of(s42.vars), names_to = "variant", values_to = "ar1") %>%
+  filter(!is.na(ar1)) %>%
+  left_join(select(fig4.al, year, AL.sd), by = "year")
+s42.perm <- s42_perm(sort(unique(s42.long$year)))
+s42.stats <- s42.long %>%
+  group_by(region, variant) %>% arrange(year, .by_group = TRUE) %>%
+  group_modify(function(d, k) {
+    base <- filter(s42.long, region == k$region, variant == "base")$ar1
+    r.al <- cor(d$ar1, s42.perm$obs)
+    tr   <- s42_trend(d$ar1[d$year %in% s42.ends], k$variant,
+                      (s42.ends - min(s42.ends)) / 10, k$region)
+    data.frame(beta = d$beta[1], r.with.base = cor(d$ar1, base),
+               mean.ar1 = mean(d$ar1), min.ar1 = min(d$ar1),
+               min.year = d$year[which.min(d$ar1)],
+               min.2000s = min(d$ar1[d$year %in% 2000:2015]),
+               last = d$ar1[d$year == max(d$year)],
+               rise.from.2000s.min = d$ar1[d$year == max(d$year)] - min(d$ar1[d$year %in% 2000:2015]),
+               r.AL.sd = r.al,
+               p.AL.sd = (1 + sum(abs(cor(d$ar1, s42.perm$perm)) >= abs(r.al))) /
+                 (1 + ncol(s42.perm$perm)),
+               trend.2008.2025 = tr[["trend"]], p.trend = tr[["p"]])
+  }) %>% ungroup() %>%
+  mutate(variant = factor(variant, levels = s42.vars)) %>% arrange(region, variant)
+message(sprintf("Region AR(1) four ways (windows ending %d-%d; trend per decade over 2008-2025):",
+                min(s42.long$year), max(s42.long$year)))
+print(as.data.frame(mutate(s42.stats, across(where(is.double), ~ round(.x, 3)))))
+write.csv(s42.stats, "./Output/AR1_detrending_variants_GOA_EBS_stats.csv", row.names = FALSE)
+write.csv(s42.reg, "./Output/AR1_detrending_variants_GOA_EBS_series.csv", row.names = FALSE)
+
+# --- Figure: the four series per region --------------------------------------------
+p.s42a <- s42.long %>%
+  mutate(region = factor(region, levels = c("GOA", "EBS"),
+                         labels = c("Gulf of Alaska", "Eastern Bering Sea")),
+         variant = factor(variant, levels = s42.vars)) %>%
+  ggplot(aes(year, ar1, colour = variant, linetype = variant)) +
+  geom_hline(yintercept = 0, colour = "grey70", linewidth = 0.25) +
+  geom_line(linewidth = 0.5) +
+  facet_wrap(~ region, ncol = 1) +
+  scale_colour_manual(values = s42.cols, labels = s42.labs, name = NULL) +
+  scale_linetype_manual(values = c(base = "solid", win.dt = "longdash",
+                                   forced = "dashed", forced.b = "dotdash"),
+                        labels = s42.labs, name = NULL) +
+  scale_x_continuous(expand = expansion(mult = 0.01)) +
+  labs(x = "Last winter of 15-winter window", y = "Winter SST AR(1)") +
+  guides(colour = guide_legend(nrow = 2), linetype = guide_legend(nrow = 2)) +
+  theme_grl() +
+  theme(legend.position = "bottom", legend.key.width = unit(8, "mm"),
+        legend.key.height = unit(3.5, "mm"), legend.margin = margin(0, 0, 0, 0))
+ggsave("./Figures/AR1_detrending_variants_GOA_EBS.png", plot = p.s42a,
+       width = grl.width.single * 1.35, height = 4.4, dpi = 400, bg = "white")
+message("Saved: Figures/AR1_detrending_variants_GOA_EBS.png")
+
+# ============================================================
+# SECTION 42B: FOLLOW-UP TESTS 2 — WITHIN-WINDOW DETRENDING AND FORCED-SST
+#              REMOVAL: CELLWISE AR(1) TRENDS, OBSERVATIONS AND MOM6
+# ============================================================
+# Section 33's maps (per-cell OLS trend of the 15-yr rolling AR(1) over
+# windows ending 2008-2025, Monte Carlo p from 4999 stationary AR(1)
+# surrogates, BH FDR per map) redone with Section 42A's three alternatives:
+#   win.dt    Section 33's winter series, each window detrended
+#   forced    the winter anomalies (Section 32's months, climatology and
+#             complete winters) minus the CMIP6 forced estimate, with no
+#             linear detrend
+#   forced.b  minus beta x the forced estimate
+# Forced estimate: the unweighted mean of the 20 CMIP6 historical + SSP2-4.5
+# runs on their common 1-deg grid (at least 10 models per box; boxes that
+# are land in the models take the mean of their nearest filled neighbours).
+# Each obs or MOM6 cell takes its 1-deg box's forced series. beta is fitted
+# per 1-deg box: ERA5 winter SST averaged over the box, regressed on the
+# box's forced winter series, 1951-2026; MOM6 uses the same beta map, since
+# the hindcast is forced by ERA5. Windows with no AR(1) in Section 33
+# (constant SST under sea ice) stay excluded, so the forced series cannot
+# create an AR(1) where the ocean had none. Surrogates are processed like
+# each variant: within-window detrended for win.dt, not detrended for the
+# forced variants. Base is Section 33's cached result.
+# Requires Sections 32 and 33 (and their prerequisites) and 42A.
+
+s42b.cache  <- "./Data/MOM6_NEP/obs_vs_mom6_AR1_trend_variants_mc.rds"   # gitignored
+s42b.fcache <- "./Data/CMIP6/cmip6_mmm_tos_1deg_1950_2026.rds"           # gitignored
+
+# --- CMIP6 multi-model mean SST, 1-deg, Jan 1950 - Dec 2026 ------------------------
+if (file.exists(s42b.fcache)) {
+  s42b.mmm <- readRDS(s42b.fcache)
+} else {
+  s42b.mmm <- local({
+    files <- list.files(file.path(cmip6.dir, "ssp245"), pattern = "_245\\.nc$", full.names = TRUE)
+    t1 <- (1950 - 1850) * 12 + 1; nt <- (2026 - 1950 + 1) * 12
+    tot <- cnt <- NULL
+    for (f in files) {
+      nc <- nc_open(f)
+      j  <- match("hist_ssp245", ncvar_get(nc, "experiment")); stopifnot(!is.na(j))
+      lon <- as.vector(ncvar_get(nc, "lon")); lat <- as.vector(ncvar_get(nc, "lat"))
+      dts <- as.Date(ncvar_get(nc, "time"), origin = "1970-01-01")
+      stopifnot(format(dts[t1], "%Y-%m") == "1950-01", format(dts[t1 + nt - 1], "%Y-%m") == "2026-12")
+      x <- ncvar_get(nc, "tos", start = c(j, 1, 1, t1), count = c(1, -1, -1, nt))
+      nc_close(nc)
+      if (max(x, na.rm = TRUE) > 200) x <- x - 273.15
+      x <- matrix(x, nrow = length(lon) * length(lat))     # lon fastest
+      if (is.null(tot)) { tot <- cnt <- matrix(0, nrow(x), ncol(x)) }
+      ok <- !is.na(x); x[!ok] <- 0
+      tot <- tot + x; cnt <- cnt + ok
+    }
+    m <- tot / cnt; m[cnt < 10] <- NA
+    list(lon = lon, lat = lat, n.models = length(files),
+         dates = seq(as.Date("1950-01-01"), by = "month", length.out = nt), m = m)
+  })
+  saveRDS(s42b.mmm, s42b.fcache, compress = "xz")
+  message("Saved: ", s42b.fcache)
+}
+stopifnot(s42b.mmm$n.models == 20)
+
+# Fill NA rows of a (lon-fastest) 1-deg field from their filled neighbours
+s42b_fill <- function(X, nlon, nlat, max.iter = 20) {
+  X <- as.matrix(X)
+  for (it in seq_len(max.iter)) {
+    na <- which(is.na(X[, 1])); if (!length(na)) break
+    i <- (na - 1) %% nlon + 1; j <- (na - 1) %/% nlon + 1
+    new <- t(sapply(seq_along(na), function(q) {
+      nb <- expand.grid(di = -1:1, dj = -1:1)
+      ii <- i[q] + nb$di; jj <- j[q] + nb$dj
+      k  <- ii[ii >= 1 & ii <= nlon & jj >= 1 & jj <= nlat] +
+            (jj[ii >= 1 & ii <= nlon & jj >= 1 & jj <= nlat] - 1) * nlon
+      k  <- k[!is.na(X[k, 1])]
+      if (length(k)) colMeans(X[k, , drop = FALSE]) else rep(NA_real_, ncol(X))
+    }))
+    X[na, ] <- if (ncol(X) == 1) t(new) else new
+  }
+  X
+}
+s42b.nlon <- length(s42b.mmm$lon); s42b.nlat <- length(s42b.mmm$lat)
+s42b_box <- function(lon, lat)   # each cell's 1-deg box (row of the forced fields)
+  match(floor(lon) + 0.5, s42b.mmm$lon) + (match(floor(lat) + 0.5, s42b.mmm$lat) - 1) * s42b.nlon
+
+# Forced winter anomalies 1994-2025, as Section 32: monthly anomalies from the
+# Jan 1993 - Dec 2025 climatology, Nov-Mar means (no detrend)
+s42b.Fw <- local({
+  d  <- s42b.mmm$dates; in.p <- d >= cmp.period[1] & d <= cmp.period[2]
+  m  <- s42b.mmm$m[, in.p]; d <- d[in.p]; mo <- as.integer(format(d, "%m"))
+  for (k in 1:12) { j <- mo == k; m[, j] <- m[, j] - rowMeans(m[, j, drop = FALSE]) }
+  A <- winter_matrix(d, c(11, 12, 1, 2, 3), function(y, mm) ifelse(mm %in% c(11, 12), y + 1L, y))
+  stopifnot(identical(as.integer(colnames(A)), cmp.win))
+  s42b_fill(m %*% A, s42b.nlon, s42b.nlat)
+})
+# Forced winter means 1951-2026, for beta
+s42b.Flong <- local({
+  A <- winter_matrix(s42b.mmm$dates, c(11, 12, 1, 2, 3),
+                     function(y, mm) ifelse(mm %in% c(11, 12), y + 1L, y))
+  A <- A[, as.integer(colnames(A)) %in% 1951:2026]
+  stopifnot(ncol(A) == 76)
+  s42b_fill(s42b.mmm$m %*% A, s42b.nlon, s42b.nlat)
+})
+
+# Winter means of the monthly anomalies, as cmp_winter() but without the
+# linear detrend
+s42b_winter_nd <- function(m, dates) {
+  in.p <- dates >= cmp.period[1] & dates <= cmp.period[2]
+  m <- m[, in.p, drop = FALSE]; dates <- dates[in.p]
+  ok <- rowSums(is.na(m)) == 0
+  m  <- m[ok, , drop = FALSE]
+  mo <- as.integer(format(dates, "%m"))
+  for (k in 1:12) { j <- mo == k; m[, j] <- m[, j] - rowMeans(m[, j, drop = FALSE]) }
+  A <- winter_matrix(dates, c(11, 12, 1, 2, 3), function(y, mm) ifelse(mm %in% c(11, 12), y + 1L, y))
+  list(W = m %*% A, ok = ok)
+}
+
+# Trend in rolling AR(1) and its Monte Carlo p for an AR(1) estimator
+# `ar1fun`, surrogates passed through `pre` first (Section 33's trd_mc
+# generalized); M = windows allowed (Section 33's)
+s42b_mc <- function(W, x, ar1fun, M, pre = identity, B = 4999,
+                    cores = max(1, parallel::detectCores() - 2)) {
+  R <- ar1fun(W); M <- M & is.finite(R)
+  b <- trd_slope(R, x, M)
+  phi <- pmin(pmax(roll_ar1_rows(W, ncol(W))[, 1], -0.95), 0.95)
+  phi[!is.finite(phi)] <- 0
+  reps <- split(seq_len(B), cut(seq_len(B), cores, labels = FALSE))
+  ex <- Reduce(`+`, parallel::mclapply(reps, function(r) {
+    n <- numeric(nrow(W))
+    for (k in r) {
+      S <- matrix(rnorm(length(W)), nrow(W))
+      S[, 1] <- S[, 1] / sqrt(1 - phi^2)
+      for (t in 2:ncol(W)) S[, t] <- phi * S[, t - 1] + S[, t]
+      n <- n + (abs(trd_slope(ar1fun(pre(S)), x, M)) >= abs(b))
+    }
+    n
+  }, mc.cores = cores, mc.set.seed = TRUE))
+  data.frame(beta = b, pval = (ex + 1) / (B + 1))
+}
+
+if (file.exists(s42b.cache)) {
+  message("Loading cached AR(1) trend variants: ", s42b.cache)
+  s42b <- readRDS(s42b.cache)
+} else {
+  t0 <- Sys.time()
+  old.rng <- RNGkind("L'Ecuyer-CMRG")[1]; set.seed(4242)
+  # beta per 1-deg box from ERA5 1951-2026
+  s42b.beta <- local({
+    inp <- cmp_input("obs", "sst.ar1.trend")
+    d   <- inp$lon >= 160 & inp$lon <= 250 & inp$lat >= 20 & inp$lat <= 66
+    m   <- inp$m[d, , drop = FALSE]; ok <- rowSums(is.na(m)) == 0
+    A   <- winter_matrix(inp$dates, c(11, 12, 1, 2, 3),
+                         function(y, mm) ifelse(mm %in% c(11, 12), y + 1L, y))
+    A   <- A[, as.integer(colnames(A)) %in% 1951:2026]; stopifnot(ncol(A) == 76)
+    Y   <- rowsum(m[ok, ] %*% A, s42b_box(inp$lon[d][ok], inp$lat[d][ok])) /
+           as.vector(table(s42b_box(inp$lon[d][ok], inp$lat[d][ok])))
+    k   <- as.integer(rownames(Y))
+    Fk  <- s42b.Flong[k, , drop = FALSE]
+    Yc  <- Y - rowMeans(Y); Fc <- Fk - rowMeans(Fk)
+    b   <- rep(NA_real_, nrow(s42b.Flong)); b[k] <- rowSums(Yc * Fc) / rowSums(Fc^2)
+    b   <- s42b_fill(b, s42b.nlon, s42b.nlat)[, 1]
+    b[is.na(b)] <- 1
+    rm(inp, m); gc()
+    b
+  })
+  s42b <- list(beta.map = data.frame(lon = rep(s42b.mmm$lon, s42b.nlat),
+                                     lat = rep(s42b.mmm$lat, each = s42b.nlon),
+                                     beta = s42b.beta),
+               trend = NULL)
+  for (src in c("obs", "mom6")) {
+    inp <- cmp_input(src, "sst.ar1.trend")
+    d   <- inp$lon >= 160 & inp$lon <= 250 & inp$lat >= 20 & inp$lat <= 66
+    m   <- inp$m[d, , drop = FALSE]; lon <- inp$lon[d]; lat <- inp$lat[d]; dts <- inp$dates
+    rm(inp); gc()
+    w0 <- cmp_winter(m, dts); wn <- s42b_winter_nd(m, dts)
+    stopifnot(identical(w0$ok, wn$ok))
+    rm(m); gc()
+    lon <- lon[w0$ok]; lat <- lat[w0$ok]
+    M0  <- is.finite(roll_ar1_rows(w0$W))
+    k   <- s42b_box(lon, lat); stopifnot(!anyNA(k))
+    Fw  <- s42b.Fw[k, , drop = FALSE]; bt <- s42b.beta[k]
+    runs <- list(win.dt   = list(W = w0$W,           f = roll_ar1_rows_dt),
+                 forced   = list(W = wn$W - Fw,      f = roll_ar1_rows),
+                 forced.b = list(W = wn$W - bt * Fw, f = roll_ar1_rows))
+    for (v in names(runs)) {
+      res <- s42b_mc(runs[[v]]$W, trd.x, runs[[v]]$f, M0)
+      s42b$trend <- bind_rows(s42b$trend,
+                              data.frame(source = src, variant = v, lon = lon, lat = lat, res))
+      message(sprintf("  %s %s: %d cells (%.1f min)", src, v, sum(!is.na(res$beta)),
+                      as.numeric(Sys.time() - t0, units = "mins")))
+    }
+    rm(w0, wn, Fw, runs); gc()
+  }
+  RNGkind(old.rng)
+  s42b$trend <- filter(s42b$trend, !is.na(beta))
+  saveRDS(s42b, s42b.cache, compress = "xz")
+  message(sprintf("Saved: %s (%.1f min)", s42b.cache, as.numeric(Sys.time() - t0, units = "mins")))
+}
+
+# --- Combine with Section 33's base and summarise -------------------------------------
+s42b.all <- bind_rows(
+  trd.reg %>% filter(var == "sst.ar1.trend") %>%
+    transmute(source, variant = "base", lon, lat, beta, pval),
+  s42b$trend) %>%
+  group_by(source, variant) %>%
+  mutate(qval = p.adjust(pval, method = "BH")) %>% ungroup() %>%
+  mutate(variant = factor(variant, levels = s42.vars))
+
+s42b_grid <- function(src, v)
+  s42b.all %>% filter(source == src, variant == v) %>%
+    mutate(lon = round(lon / 0.5) * 0.5, lat = round(lat / 0.5) * 0.5) %>%
+    group_by(lon, lat) %>%
+    summarise(beta = mean(beta), qval = mean(qval), .groups = "drop") %>%
+    complete(lon = seq(160, 250, by = 0.5), lat = seq(20, 66, by = 0.5))
+s42b_r <- function(g1, g2) {
+  j <- inner_join(g1, g2, by = c("lon", "lat")) %>% filter(!is.na(beta.x), !is.na(beta.y))
+  cor(j$beta.x, j$beta.y)
+}
+s42b.grids <- expand.grid(source = c("obs", "mom6"), variant = s42.vars, stringsAsFactors = FALSE)
+s42b.grids$grid <- lapply(seq_len(nrow(s42b.grids)), function(i)
+  s42b_grid(s42b.grids$source[i], s42b.grids$variant[i]))
+s42b_g <- function(src, v) s42b.grids$grid[[which(s42b.grids$source == src & s42b.grids$variant == v)]]
+
+s42b.summary <- s42b.all %>% group_by(source, variant) %>%
+  summarise(cells = n(), raw.p.05 = sum(pval <= 0.05), fdr.q.05 = sum(qval <= 0.05),
+            share.positive = mean(beta > 0), domain.mean.trend = mean(beta),
+            GOA.mean.trend = mean(beta[inpoly_vec(lon, lat, goa.poly$lon, goa.poly$lat)]),
+            EBS.mean.trend = mean(beta[inpoly_vec(lon, lat, ebs.poly$lon, ebs.poly$lat)]),
+            .groups = "drop") %>%
+  rowwise() %>%
+  mutate(pattern.r.vs.base     = s42b_r(s42b_g(source, as.character(variant)), s42b_g(source, "base")),
+         pattern.r.obs.vs.mom6 = s42b_r(s42b_g("obs", as.character(variant)), s42b_g("mom6", as.character(variant)))) %>%
+  ungroup() %>% arrange(source, variant)
+message("Trends in SST AR(1) per decade (windows ending 2008-2025), four ways:")
+print(as.data.frame(mutate(s42b.summary, across(where(is.double), ~ round(.x, 3)))))
+message(sprintf("beta (1-deg boxes, ERA5 1951-2026) in the obs domain: median %.2f, IQR %.2f-%.2f",
+                median(s42b$beta.map$beta[s42b$beta.map$lon >= 160 & s42b$beta.map$lat >= 20]),
+                quantile(s42b$beta.map$beta[s42b$beta.map$lon >= 160 & s42b$beta.map$lat >= 20], 0.25),
+                quantile(s42b$beta.map$beta[s42b$beta.map$lon >= 160 & s42b$beta.map$lat >= 20], 0.75)))
+write.csv(s42b.summary, "./Output/obs_vs_mom6_AR1_trend_variants_summary.csv", row.names = FALSE)
+
+# --- Figure: rows = variants, columns = obs and MOM6 -----------------------------------
+s42b.lim  <- max(abs(s42b.all$beta))
+s42b.rows <- c(base = "As in\nSection 33", win.dt = "Each window\ndetrended",
+               forced = "Forced estimate\nremoved", forced.b = "Forced x beta\nremoved")
+s42b_map <- function(src, v, tag)
+  ps_regression_map(s42b_g(src, v), fill.name = expression("Trend in SST AR(1) per decade"),
+                    col.lim = s42b.lim, label.size = 6 / .pt) +
+    labs(tag = tag) + theme(plot.tag = element_text(size = 9, face = "bold"))
+# All four rows are drawn without a legend so the maps are the same size; the
+# colour bar (shared limits) is taken from one map and given its own strip.
+s42b_row <- function(v, tags)
+  (cmp_text(s42b.rows[[v]], rot = 90, size = 8) | s42b_map("obs", v, tags[1]) | s42b_map("mom6", v, tags[2])) +
+  plot_layout(widths = c(0.12, 1, 1)) & theme(legend.position = "none")
+s42b.leg.g <- ggplotGrob(s42b_map("obs", "base", NULL) +
+                           theme(legend.position = "bottom", legend.margin = margin(0, 0, 0, 0)))
+s42b.leg <- s42b.leg.g$grobs[[which(s42b.leg.g$layout$name == "guide-box-bottom")]]
+p.s42b <- wrap_elements(full = cmp.header) /
+  wrap_elements(full = s42b_row("base",     c("(a)", "(b)"))) /
+  wrap_elements(full = s42b_row("win.dt",   c("(c)", "(d)"))) /
+  wrap_elements(full = s42b_row("forced",   c("(e)", "(f)"))) /
+  wrap_elements(full = s42b_row("forced.b", c("(g)", "(h)"))) /
+  wrap_elements(full = s42b.leg) +
+  plot_layout(heights = c(0.25, rep(cmp.map.h, 4), 0.45))
+ggsave("./Figures/Obs_vs_MOM6_AR1_trends_detrending_variants.png", plot = p.s42b,
+       width = grl.width.full, height = 0.25 + 4 * cmp.map.h + 0.45, dpi = 400, bg = "white")
+message("Saved: Figures/Obs_vs_MOM6_AR1_trends_detrending_variants.png")
+
+# ============================================================
+# SECTION 42C: FOLLOW-UP TESTS 3 — PACIFIC LIM WITHOUT TROPICAL COUPLING
+# ============================================================
+# Does tropical coupling explain the GOA/EBS AR(1) pattern? A linear inverse
+# model (LIM; Penland & Sardeshmukh 1995), dx/dt = Lx + noise, is fitted to
+# ERA5 SST in two blocks -- tropical Pacific (T) and North Pacific (N) --
+# and the part of the North Pacific that the tropics drive through L is
+# removed (after Zhao et al. 2021). SST only; sea surface height is left out
+# for now, as asked.
+#   Data: ERA5 monthly SST Jan 1950 - Mar 2026 averaged to 2-deg boxes
+#     (>= 25% ocean). Tropics 20S-20N, 120E-70W, Caribbean and Gulf of
+#     Mexico boxes dropped; North Pacific 20-66N, 110-250E (Section 2's
+#     file). Monthly anomalies (1950-2026 climatology), linear detrend per
+#     box, 3-month running mean (partial at the ends).
+#   State: leading nT tropical and nN North Pacific PCs (EOFs of each block,
+#     sqrt(cos lat) weights); main truncation nT = 10, nN = 20, with
+#     (8, 15) and (15, 25) as checks.
+#   L = log(C(tau0) C(0)^-1) / tau0 with tau0 = 3 months; s42c.tau tests how
+#     stable L's least-damped modes are for tau0 = 1-12 months.
+#   Tropically driven North Pacific: y solves dy/dt = L_NN y + L_NT x_T(t),
+#     driven by the observed tropical PCs from y = 0 in Feb 1950 (monthly
+#     steps, forcing held constant over each month). It includes North
+#     Pacific influence that returned through the tropics.
+#   GOA/EBS: each region's monthly anomaly (Fig. 2's polygon means,
+#     detrended, same smoothing) is regressed on the nN PCs (no intercept);
+#     its tropically driven part is that fit applied to y. The no-tropics
+#     series is the region's monthly anomaly minus this part; both are then
+#     Nov-Mar means, winters 1951-2026, through Section 42A's base AR(1).
+#     Because the LIM's tropical part can carry more variance than the
+#     region actually shows (in the EBS it is nearly as large as the
+#     observed series but correlates with it at only ~0.5), a calibrated
+#     version removes only beta x the tropical part, beta the OLS slope of the
+#     observed winter series on it.
+#   Statistics as Section 42A, plus the tropical share of each window's
+#     winter SST variance and its r with AL SD.
+#   Null: 1000 runs of the fitted LIM (stationary), coupled and with the T-N
+#     blocks of L and of the noise covariance zeroed. For the region's
+#     EOF-resolved series, the SD of the 62 rolling AR(1) values and their
+#     trend over windows ending 2008-2025: does coupling make swings like
+#     the observed ones more likely?
+
+s42c.cache <- "./Data/era5_sst_2deg_tropics_np_1950_2026.rds"   # gitignored
+s42c.tau0  <- 3
+s42c.trunc <- list(main = c(10, 20), small = c(8, 15), large = c(15, 25))
+
+# --- 2-deg box means ---------------------------------------------------------------
+s42c_ind <- function(x, edges) {    # boxes x points indicator, [edge_k, edge_k+1)
+  k <- findInterval(x, edges); ok <- k >= 1 & k < length(edges)
+  M <- matrix(0, length(edges) - 1, length(x)); M[cbind(k[ok], which(ok))] <- 1
+  M
+}
+s42c_coarsen <- function(file, lon.edges, lat.edges, chunk = 60) {
+  nc <- nc_open(file); on.exit(nc_close(nc))
+  lon <- to360(as.vector(ncvar_get(nc, "longitude"))); lat <- as.vector(ncvar_get(nc, "latitude"))
+  li  <- which(lat >= min(lat.edges) & lat < max(lat.edges))
+  stopifnot(all(diff(li) == 1))
+  Bx  <- s42c_ind(lon, lon.edges); By <- s42c_ind(lat[li], lat.edges)
+  tot <- outer(rowSums(Bx), rowSums(By))
+  tm  <- as.Date(as.POSIXct(ncvar_get(nc, "valid_time"), origin = "1970-01-01", tz = "UTC"))
+  out <- matrix(NA_real_, nrow(Bx) * nrow(By), length(tm))
+  for (s in seq(1, length(tm), by = chunk)) {
+    n <- min(chunk, length(tm) - s + 1)
+    a <- ncvar_get(nc, "sst", start = c(1, min(li), s), count = c(-1, length(li), n),
+                   collapse_degen = FALSE)
+    for (t in seq_len(n)) {
+      z <- a[, , t]; ok <- !is.na(z); z[!ok] <- 0
+      den <- Bx %*% (ok * 1) %*% t(By)
+      v <- (Bx %*% z %*% t(By)) / den; v[den < 0.25 * tot] <- NA
+      out[, s + t - 1] <- as.vector(v)             # lon fastest
+    }
+  }
+  g <- expand.grid(lon = head(lon.edges, -1) + 1, lat = head(lat.edges, -1) + 1)
+  list(lon = g$lon, lat = g$lat, dates = tm, sst = out - 273.15)
+}
+if (file.exists(s42c.cache)) {
+  s42c.raw <- readRDS(s42c.cache)
+} else {
+  t0 <- Sys.time()
+  s42c.raw <- list(T = s42c_coarsen("./Data/era5_sst_global60_1950_2026.nc",
+                                    seq(120, 290, 2), seq(-20, 20, 2)),
+                   N = s42c_coarsen("./Data/era5_sst_NP_1950_2026.nc",
+                                    seq(110, 250, 2), seq(20, 66, 2)))
+  saveRDS(s42c.raw, s42c.cache, compress = "xz")
+  message(sprintf("Saved: %s (%.1f min)", s42c.cache, as.numeric(Sys.time() - t0, units = "mins")))
+}
+stopifnot(identical(s42c.raw$T$dates, s42c.raw$N$dates))
+s42c.dates <- s42c.raw$N$dates
+s42c.mo    <- as.integer(format(s42c.dates, "%m"))
+
+# Anomalies, linear detrend, 3-month running mean (rows = boxes or series)
+s42c_prep <- function(m) {
+  for (k in 1:12) { j <- s42c.mo == k; m[, j] <- m[, j] - rowMeans(m[, j, drop = FALSE]) }
+  m <- detrend_rows(m)
+  n <- ncol(m)
+  (m + cbind(m[, 1], m[, -n]) + cbind(m[, -1], m[, n])) / 3 -
+    # partial means at the ends: (x1 + x2) / 2 and (x[n-1] + x[n]) / 2
+    cbind((m[, 1] - m[, 2]) / 6, matrix(0, nrow(m), n - 2), (m[, n] - m[, n - 1]) / 6)
+}
+s42c.keepT <- with(s42c.raw$T, !((lon > 276 & lat > 8) | (lon > 268 & lat > 14) | (lon > 262 & lat > 17)))
+s42c.blocks <- lapply(c(T = "T", N = "N"), function(b) {
+  r  <- s42c.raw[[b]]
+  ok <- rowSums(is.na(r$sst)) == 0 & (if (b == "T") s42c.keepT else TRUE)
+  X  <- s42c_prep(r$sst[ok, , drop = FALSE])
+  w  <- sqrt(cos(r$lat[ok] * pi / 180))
+  sv <- svd(t(X * w))
+  list(lon = r$lon[ok], lat = r$lat[ok], w = w, pcs = sv$u %*% diag(sv$d), eof = sv$v,
+       var.frac = sv$d^2 / sum(sv$d^2))
+})
+message(sprintf("LIM boxes: tropics %d, North Pacific %d", length(s42c.blocks$T$lon), length(s42c.blocks$N$lon)))
+message("Cumulative variance, tropics (EOFs 5/8/10/15): ",
+        paste(round(cumsum(s42c.blocks$T$var.frac)[c(5, 8, 10, 15)], 3), collapse = " / "),
+        "; North Pacific (EOFs 10/15/20/25): ",
+        paste(round(cumsum(s42c.blocks$N$var.frac)[c(10, 15, 20, 25)], 3), collapse = " / "))
+
+# Region monthly anomalies (Fig. 2's polygon means), unsmoothed and smoothed
+s42c.reg.raw <- local({
+  r <- t(as.matrix(fig2.monthly[, c("GOA", "EBS")]))
+  stopifnot(identical(fig2.monthly$year * 12L + fig2.monthly$month,
+                      as.integer(format(s42c.dates, "%Y")) * 12L + s42c.mo))
+  for (k in 1:12) { j <- s42c.mo == k; r[, j] <- r[, j] - rowMeans(r[, j, drop = FALSE]) }
+  detrend_rows(r)
+})
+s42c.reg.sm <- s42c_prep(t(as.matrix(fig2.monthly[, c("GOA", "EBS")])))
+
+# --- LIM -----------------------------------------------------------------------------
+s42c_fit <- function(x, tau) {                     # x: dims x time
+  n  <- ncol(x)
+  C0 <- x %*% t(x) / n
+  Ct <- x[, (1 + tau):n] %*% t(x[, 1:(n - tau)]) / (n - tau)
+  e  <- eigen(Ct %*% solve(C0))
+  L  <- Re(e$vectors %*% diag(log(e$values)) %*% solve(e$vectors)) / tau
+  list(L = L, C0 = C0, G.eig = e$values)
+}
+s42c_expm <- function(A) {                         # matrix exponential via eigenvectors
+  e <- eigen(A); Re(e$vectors %*% diag(exp(e$values)) %*% solve(e$vectors))
+}
+s42c_state <- function(nT, nN) rbind(t(s42c.blocks$T$pcs[, 1:nT]), t(s42c.blocks$N$pcs[, 1:nN]))
+
+# Tau test: e-folding times (months) of the three least-damped modes
+s42c.tau <- bind_rows(lapply(1:12, function(tau) {
+  f <- s42c_fit(s42c_state(10, 20), tau)
+  ev <- eigen(f$L, only.values = TRUE)$values
+  data.frame(tau0 = tau, efold1 = -1 / sort(Re(ev), decreasing = TRUE)[1],
+             efold2 = -1 / sort(Re(ev), decreasing = TRUE)[2],
+             efold3 = -1 / sort(Re(ev), decreasing = TRUE)[3],
+             max.re = max(Re(ev)))
+}))
+message("Tau test (e-folding months of the least-damped LIM modes, nT = 10, nN = 20):")
+print(round(s42c.tau, 2))
+
+# Tropically driven North Pacific state and the region series
+s42c_run <- function(nT, nN, tau = s42c.tau0) {
+  x  <- s42c_state(nT, nN); f <- s42c_fit(x, tau)
+  iT <- 1:nT; iN <- nT + 1:nN
+  stopifnot(max(Re(eigen(f$L, only.values = TRUE)$values)) < 0)
+  LNN <- f$L[iN, iN]; LNT <- f$L[iN, iT]
+  Phi <- s42c_expm(LNN); Gam <- solve(LNN, (Phi - diag(nN)) %*% LNT)
+  y <- matrix(0, nN, ncol(x))
+  for (t in 2:ncol(x)) y[, t] <- Phi %*% y[, t - 1] + Gam %*% x[iT, t - 1]
+  XN <- t(x[iN, , drop = FALSE])
+  coefs <- lapply(c(GOA = "GOA", EBS = "EBS"), function(r) qr.solve(XN, s42c.reg.sm[r, ]))
+  r2 <- sapply(names(coefs), function(r)
+    1 - sum((s42c.reg.sm[r, ] - XN %*% coefs[[r]])^2) / sum(s42c.reg.sm[r, ]^2))
+  list(fit = f, x = x, y = y, coefs = coefs, r2 = r2, iT = iT, iN = iN,
+       trop = sapply(coefs, function(cf) as.vector(t(y) %*% cf)),        # months x regions
+       resolved = sapply(coefs, function(cf) as.vector(XN %*% cf)))
+}
+s42c.runs <- lapply(s42c.trunc, function(k) s42c_run(k[1], k[2]))
+
+# Winter (Nov-Mar) means, winters 1951-2026
+s42c.A <- local({
+  A <- winter_matrix(s42c.dates, c(11, 12, 1, 2, 3), function(y, mm) ifelse(mm %in% c(11, 12), y + 1L, y))
+  A[, as.integer(colnames(A)) %in% fig2.winter$year]
+})
+stopifnot(identical(as.integer(colnames(s42c.A)), fig2.winter$year))
+s42c_win <- function(v) as.vector(v %*% s42c.A)
+
+s42c.series <- bind_rows(lapply(names(s42c.runs), function(tr) {
+  rn <- s42c.runs[[tr]]
+  bind_rows(lapply(c("GOA", "EBS"), function(r) {
+    orig <- s42c_win(s42c.reg.raw[r, ]); trop <- s42c_win(rn$trop[, r])
+    # Calibrated: only the part of the LIM's tropical series that projects on
+    # the observed winter series (OLS slope, 1951-2026) is removed
+    b.cal <- unname(coef(lm(orig ~ trop))[2])
+    data.frame(truncation = tr, region = r, year = fig2.winter$year,
+               original = orig, tropical = trop, no.tropics = orig - trop,
+               beta.cal = b.cal, no.tropics.cal = orig - b.cal * trop,
+               resolved = s42c_win(rn$resolved[, r]),
+               ar1.original   = roll_ar1_right(detrend_lin(orig), s42.w),
+               ar1.no.tropics = roll_ar1_right(detrend_lin(orig - trop), s42.w),
+               ar1.no.tropics.cal = roll_ar1_right(detrend_lin(orig - b.cal * trop), s42.w),
+               ar1.resolved   = roll_ar1_right(detrend_lin(s42c_win(rn$resolved[, r])), s42.w),
+               trop.share     = roll_right(seq_along(orig), s42.w, function(i)
+                                  var(trop[i]) / var(orig[i])))
+  }))
+}))
+# The original winter series must match Fig. 2's (anomaly vs raw, detrended)
+s42c.chk <- s42c.series %>% filter(truncation == "main") %>%
+  inner_join(transmute(s42.reg, region, year, base), by = c("region", "year"))
+message(sprintf("LIM-pipeline original AR(1) vs Fig. 2/4: max |diff| %.3f",
+                max(abs(s42c.chk$ar1.original - s42c.chk$base), na.rm = TRUE)))
+
+# --- Statistics ------------------------------------------------------------------------
+s42c_stats <- function(d, col) {
+  d <- filter(d, !is.na(.data[[col]])); y <- d[[col]]
+  r.al <- cor(y, s42.perm$obs[match(d$year, sort(unique(s42.long$year)))])
+  pm   <- s42.perm$perm[match(d$year, sort(unique(s42.long$year))), , drop = FALSE]
+  xs   <- (s42.ends - min(s42.ends)) / 10
+  data.frame(mean = mean(y), min.2000s = min(y[d$year %in% 2000:2015]),
+             last = y[d$year == max(d$year)],
+             r.AL.sd = r.al, p.AL.sd = (1 + sum(abs(cor(y, pm)) >= abs(r.al))) / (1 + ncol(pm)),
+             trend.2008.2025 = unname(coef(lm(y[d$year %in% s42.ends] ~ xs))[2]))
+}
+s42c.stats <- s42c.series %>% group_by(truncation, region) %>%
+  group_modify(function(d, k) bind_rows(
+    cbind(series = "original",   s42c_stats(d, "ar1.original")),
+    cbind(series = "no.tropics", s42c_stats(d, "ar1.no.tropics"),
+          r.with.original = cor(d$ar1.no.tropics, d$ar1.original, use = "complete.obs")),
+    cbind(series = "no.tropics.cal", s42c_stats(d, "ar1.no.tropics.cal"),
+          r.with.original = cor(d$ar1.no.tropics.cal, d$ar1.original, use = "complete.obs")),
+    cbind(series = "resolved",   s42c_stats(d, "ar1.resolved")),
+    data.frame(series = "winter.variance.explained.by.calibrated.tropical.part",
+               mean = 1 - var(d$no.tropics.cal) / var(d$original), beta.cal = d$beta.cal[1]),
+    data.frame(series = "tropical.share.of.window.variance",
+               mean = mean(d$trop.share, na.rm = TRUE),
+               r.AL.sd = cor(d$trop.share[!is.na(d$trop.share)],
+                             s42.perm$obs[match(d$year[!is.na(d$trop.share)], sort(unique(s42.long$year)))]),
+               p.AL.sd = { ok <- !is.na(d$trop.share)
+                 pm <- s42.perm$perm[match(d$year[ok], sort(unique(s42.long$year))), , drop = FALSE]
+                 r0 <- cor(d$trop.share[ok], s42.perm$obs[match(d$year[ok], sort(unique(s42.long$year)))])
+                 (1 + sum(abs(cor(d$trop.share[ok], pm)) >= abs(r0))) / (1 + ncol(pm)) }),
+    data.frame(series = "winter.variance.explained.by.tropical.part",
+               mean = 1 - var(d$no.tropics) / var(d$original),
+               r.with.original = cor(d$tropical, d$original)),
+    data.frame(series = "region.R2.on.N.PCs.monthly",
+               mean = s42c.runs[[k$truncation]]$r2[[k$region]]))) %>%
+  ungroup()
+# Monte Carlo p for the 2008-2025 trends (Section 42A's base surrogates)
+s42c.stats$p.trend <- NA_real_
+for (i in which(s42c.stats$series %in% c("original", "no.tropics", "no.tropics.cal", "resolved"))) {
+  col <- paste0("ar1.", s42c.stats$series[i])
+  d <- filter(s42c.series, truncation == s42c.stats$truncation[i], region == s42c.stats$region[i])
+  z <- detrend_lin(d[[sub("ar1.", "", col)]][d$year %in% ((min(s42.ends) - s42.w + 1):max(s42.ends))])
+  zc <- z - mean(z); phi <- min(max(sum(zc[-1] * zc[-length(zc)]) / sum(zc^2), -0.95), 0.95)
+  set.seed(4243)
+  S <- matrix(rnorm(9999 * length(z)), 9999); S[, 1] <- S[, 1] / sqrt(1 - phi^2)
+  for (t in 2:length(z)) S[, t] <- phi * S[, t - 1] + S[, t]
+  R <- roll_ar1_rows(detrend_rows(S), s42.w); xs <- (s42.ends - min(s42.ends)) / 10; xc <- xs - mean(xs)
+  bs <- as.vector((R - rowMeans(R)) %*% xc) / sum(xc^2)
+  s42c.stats$p.trend[i] <- (1 + sum(abs(bs) >= abs(s42c.stats$trend.2008.2025[i]))) / 10000
+}
+message("LIM: GOA/EBS winter SST AR(1) with and without the tropically driven part:")
+print(as.data.frame(mutate(s42c.stats, across(where(is.double), ~ round(.x, 3)))))
+write.csv(s42c.stats, "./Output/LIM_tropical_coupling_AR1_stats.csv", row.names = FALSE)
+write.csv(s42c.series, "./Output/LIM_tropical_coupling_AR1_series.csv", row.names = FALSE)
+write.csv(s42c.tau, "./Output/LIM_tau_test.csv", row.names = FALSE)
+
+# --- Null: stationary LIM runs, coupled vs decoupled ------------------------------------
+s42c_sim <- function(rn, decouple, nrun = 1000, dt = 0.1, spin = 60, seed = 4244) {
+  L <- rn$fit$L; C0 <- rn$fit$C0
+  Q <- -(L %*% C0 + C0 %*% t(L)); Q <- (Q + t(Q)) / 2
+  if (decouple) { L[rn$iN, rn$iT] <- 0; L[rn$iT, rn$iN] <- 0; Q[rn$iN, rn$iT] <- 0; Q[rn$iT, rn$iN] <- 0 }
+  e  <- eigen(Q, symmetric = TRUE)
+  ev <- pmax(e$values, 0) * sum(e$values) / sum(pmax(e$values, 0))   # Penland & Matrosova
+  S  <- e$vectors %*% diag(sqrt(ev))
+  nm <- length(s42c.dates); k <- nrow(L)
+  set.seed(seed)
+  X <- matrix(0, k, nrun); out <- array(NA_real_, c(nm, nrun, 2))
+  cf <- cbind(rn$coefs$GOA, rn$coefs$EBS)
+  for (m in seq_len(spin + nm)) {
+    for (s in seq_len(round(1 / dt)))
+      X <- X + (L %*% X) * dt + S %*% matrix(rnorm(k * nrun), k) * sqrt(dt)
+    if (m > spin) out[m - spin, , ] <- t(X[rn$iN, ]) %*% cf
+  }
+  lapply(1:2, function(r) t(out[, , r]) %*% s42c.A)          # runs x winters, per region
+}
+s42c.null <- local({
+  rn <- s42c.runs$main
+  sims <- list(coupled = s42c_sim(rn, FALSE), decoupled = s42c_sim(rn, TRUE))
+  xs <- (s42.ends - min(s42.ends)) / 10; xc <- xs - mean(xs)
+  ends.i <- match(s42.ends, fig2.winter$year) - (s42.w - 1)
+  bind_rows(lapply(names(sims), function(sv) bind_rows(lapply(1:2, function(r) {
+    R <- roll_ar1_rows(detrend_rows(sims[[sv]][[r]]), s42.w)
+    data.frame(null = sv, region = c("GOA", "EBS")[r], run = seq_len(nrow(R)),
+               sd.ar1 = apply(R, 1, sd), mean.ar1 = rowMeans(R),
+               trend.2008.2025 = as.vector((R[, ends.i] - rowMeans(R[, ends.i])) %*% xc) / sum(xc^2))
+  }))))
+})
+s42c.null.obs <- s42c.series %>% filter(truncation == "main", !is.na(ar1.resolved)) %>%
+  group_by(region) %>%
+  summarise(sd.ar1 = sd(ar1.resolved), mean.ar1 = mean(ar1.resolved),
+            trend.2008.2025 = unname(coef(lm(ar1.resolved[year %in% s42.ends] ~
+                                               I((s42.ends - min(s42.ends)) / 10)))[2]), .groups = "drop")
+s42c.null.sum <- s42c.null %>% inner_join(s42c.null.obs, by = "region", suffix = c("", ".obs")) %>%
+  group_by(null, region) %>%
+  summarise(median.sd.ar1 = median(sd.ar1), p.sd.ar1 = mean(sd.ar1 >= first(sd.ar1.obs)),
+            obs.sd.ar1 = first(sd.ar1.obs),
+            median.mean.ar1 = median(mean.ar1), obs.mean.ar1 = first(mean.ar1.obs),
+            p.trend = mean(abs(trend.2008.2025) >= abs(first(trend.2008.2025.obs))),
+            obs.trend = first(trend.2008.2025.obs), .groups = "drop")
+message("LIM null (1000 stationary runs; EOF-resolved region series):")
+print(as.data.frame(mutate(s42c.null.sum, across(where(is.double), ~ round(.x, 3)))))
+write.csv(s42c.null.sum, "./Output/LIM_null_coupled_vs_decoupled.csv", row.names = FALSE)
+
+# --- Figure: AR(1) with and without the tropically driven part; LIM null ----------------
+s42c.fig <- s42c.series %>%
+  filter(!is.na(ar1.original)) %>%
+  mutate(region = factor(region, levels = c("GOA", "EBS"),
+                         labels = c("Gulf of Alaska", "Eastern Bering Sea")))
+s42c.lcol <- c(original = "black", no.tropics = "#CC79A7", no.tropics.cal = "#0072B2")
+s42c.lty  <- c(original = "solid", no.tropics = "solid", no.tropics.cal = "longdash")
+s42c.llab <- c(original = "Observed (as Figs. 2 and 4)",
+               no.tropics = "Tropically driven part removed (LIM 10 + 20 PCs)",
+               no.tropics.cal = "Calibrated tropical part removed (OLS-scaled)")
+p.s42c.ar1 <- ggplot(s42c.fig, aes(x = year)) +
+  geom_hline(yintercept = 0, colour = "grey70", linewidth = 0.25) +
+  geom_line(data = filter(s42c.fig, truncation != "main"),
+            aes(y = ar1.no.tropics, group = truncation), colour = s42c.lcol[["no.tropics"]],
+            linewidth = 0.3, linetype = "dotted") +
+  geom_line(data = s42c.fig %>% filter(truncation == "main") %>%
+              pivot_longer(c(ar1.original, ar1.no.tropics, ar1.no.tropics.cal),
+                           names_to = "series", values_to = "ar1") %>%
+              mutate(series = factor(sub("^ar1\\.", "", series), levels = names(s42c.lcol))),
+            aes(y = ar1, colour = series, linetype = series), linewidth = 0.5) +
+  facet_wrap(~ region, ncol = 1) +
+  scale_colour_manual(values = s42c.lcol, labels = s42c.llab, name = NULL) +
+  scale_linetype_manual(values = s42c.lty, labels = s42c.llab, name = NULL) +
+  scale_x_continuous(expand = expansion(mult = 0.01)) +
+  labs(x = "Last winter of 15-winter window", y = "Winter SST AR(1)",
+       caption = "Dotted: tropics removed with 8 + 15 and 15 + 25 PCs") +
+  guides(colour = guide_legend(ncol = 1), linetype = guide_legend(ncol = 1)) +
+  theme_grl() +
+  theme(legend.position = "bottom", legend.margin = margin(0, 0, 0, 0),
+        legend.key.height = unit(3.5, "mm"),
+        plot.caption = element_text(size = 6, colour = "grey30"))
+s42c.ncol <- c(coupled = "#009E73", decoupled = "#E69F00")
+s42c.nlab <- c(coupled = "LIM with tropical coupling", decoupled = "LIM without tropical coupling")
+p.s42c.null <- s42c.null %>%
+  mutate(region = factor(region, levels = c("GOA", "EBS"),
+                         labels = c("Gulf of Alaska", "Eastern Bering Sea"))) %>%
+  ggplot(aes(sd.ar1, colour = null)) +
+  geom_density(linewidth = 0.5, adjust = 1.2, key_glyph = "path") +
+  geom_vline(data = mutate(s42c.null.obs, region = factor(region, levels = c("GOA", "EBS"),
+                           labels = c("Gulf of Alaska", "Eastern Bering Sea"))),
+             aes(xintercept = sd.ar1), linewidth = 0.4) +
+  geom_text(data = s42c.null.sum %>%
+              mutate(region = factor(region, levels = c("GOA", "EBS"),
+                                     labels = c("Gulf of Alaska", "Eastern Bering Sea"))) %>%
+              group_by(region) %>%
+              summarise(lab = sprintf("observed: p = %.3f coupled,\n%.3f without coupling",
+                                      p.sd.ar1[null == "coupled"], p.sd.ar1[null == "decoupled"]),
+                        .groups = "drop"),
+            aes(x = -Inf, y = Inf, label = lab), inherit.aes = FALSE,
+            hjust = -0.04, vjust = 1.3, size = 6 / .pt) +
+  facet_wrap(~ region, ncol = 1) +
+  scale_colour_manual(values = s42c.ncol, labels = s42c.nlab, name = NULL) +
+  scale_y_continuous(expand = expansion(mult = c(0, 0.35))) +
+  labs(x = "SD of 62 rolling AR(1) values\n(EOF-resolved series; line = observed)",
+       y = "Density of 1000 runs") +
+  guides(colour = guide_legend(ncol = 1)) +
+  theme_grl() +
+  theme(legend.position = "bottom", legend.margin = margin(0, 0, 0, 0),
+        legend.key.height = unit(3.5, "mm"))
+p.s42c <- (p.s42c.ar1 | p.s42c.null) + plot_layout(widths = c(1.5, 1)) +
+  plot_annotation(tag_levels = "a")
+ggsave("./Figures/LIM_tropical_coupling_AR1.png", plot = p.s42c,
+       width = grl.width.full, height = 4.4, dpi = 400, bg = "white")
+message("Saved: Figures/LIM_tropical_coupling_AR1.png")
+
+# ============================================================
+# SECTION 42D: FOLLOW-UP TESTS 4 — PACIFIC LIM WITH SST AND SEA SURFACE HEIGHT
+# ============================================================
+# Prompt "Next step: Add SSH to the LIM" (2026-12-03). Section 42C's LIM has
+# SST only, so it holds no subsurface memory, and its tau test drifts (the
+# least-damped e-folding time rises from ~31 months at tau0 = 3 to ~91 at
+# tau0 = 12): it underestimates decadal memory, which makes its null too
+# narrow and may misplace what the tropics drive. Sea surface height carries
+# that memory: equatorial heat content that leads ENSO (recharge), and the
+# Rossby-wave and gyre adjustments behind North Pacific decadal persistence
+# (Newman et al. 2016; Zhao et al. 2021 used SST and SSH).
+#   Data: ORAS5 monthly SSH (downloads.R Section 16), 1-deg boxes combined
+#     into Section 42C's 2-deg boxes (weighted by ORAS5 grid points; boxes
+#     with < 16 points dropped; same Caribbean mask), Jan 1958 - Mar 2026,
+#     ORAS5's span. SST as Section 42C, cut to the same months. Each field:
+#     anomalies, linear detrend and 3-month running mean over 1958-2026;
+#     EOFs per field and block with sqrt(cos lat) weights.
+#   State: T = tropical SST PCs + tropical SSH PCs; N = North Pacific SST PCs
+#     + North Pacific SSH PCs. Main truncation (10 + 6, 20 + 10); checks
+#     (8 + 4, 15 + 6) and (12 + 8, 25 + 15). The tropically driven part is
+#     only defined if L_NN (the North Pacific block on its own) is damped;
+#     the first larger check tried, (15 + 10, 25 + 15), has a growing L_NN
+#     mode, so s42d_run() stops on that. A sweep of 16 truncations
+#     (Output/LIM_SST_SSH_truncation_sweep.csv) shows how the raw and
+#     calibrated removals depend on the truncation.
+#   An SST-only LIM is refitted on the same months with Section 42C's
+#     truncations, so differences come from SSH, not from the shorter record.
+#   Otherwise as Section 42C: tau0 = 3; y solves dy/dt = L_NN y + L_NT x_T(t)
+#     from y = 0 in Jan 1958; each region's smoothed monthly anomaly is
+#     regressed on the North Pacific SST PCs and the fit applied to y's SST
+#     part; raw and calibrated removal; Nov-Mar winters 1959-2026 (windows
+#     ending 1973-2026); stationary-LIM null of 1000 runs, coupled and
+#     decoupled (20-year spin-up).
+#   Added: the tau test for both LIMs; each LIM's lag autocorrelation of the
+#     region series (cT G(tau) C0 c / cT C0 c, lags 0-36 months) against the
+#     observed one, a direct check of the year-to-year memory the LIM can
+#     carry; era means (windows ending 2002-2010 and 2016-2026) and the share
+#     of the observed rise each removal keeps; ORAS5's switch from the
+#     "consolidated" to the "operational" product in Jan 2015 is checked for
+#     a step in the domain-mean SSH, also after removing the part of SSH
+#     that tracks domain-mean SST (a real warm shift raises both).
+# Requires Sections 42A and 42C (and their prerequisites).
+
+s42d.ssh.file <- "./Data/ORAS5/oras5_ssh_pacific_1deg_1958_2026.rds"
+stopifnot(file.exists(s42d.ssh.file))
+s42d.ssh1 <- readRDS(s42d.ssh.file)
+s42d.t <- which(format(s42c.dates, "%Y%m") >= "195801" & format(s42c.dates, "%Y%m") <= "202603")
+stopifnot(identical(as.character(s42d.ssh1$ym), format(s42c.dates[s42d.t], "%Y%m")))
+s42d.dates <- s42c.dates[s42d.t]
+s42d.mo    <- s42c.mo[s42d.t]
+
+# 1-deg SSH boxes -> Section 42C's 2-deg boxes (same centres), weighted by grid points
+s42d_coarsen <- function(x, lon.edges, lat.edges, min.n = 16) {
+  bx <- findInterval(x$lon, lon.edges); by <- findInterval(x$lat, lat.edges)
+  ok <- bx >= 1 & bx < length(lon.edges) & by >= 1 & by < length(lat.edges) &
+    x$n > 0 & rowSums(is.na(x$ssh)) == 0
+  id <- bx[ok] + (by[ok] - 1L) * (length(lon.edges) - 1L)
+  sm <- rowsum(x$ssh[ok, , drop = FALSE] * x$n[ok], id); nw <- rowsum(x$n[ok], id)[, 1]
+  g  <- expand.grid(lon = head(lon.edges, -1) + 1, lat = head(lat.edges, -1) + 1)
+  out <- matrix(NA_real_, nrow(g), ncol(x$ssh)); k <- nw >= min.n
+  out[as.integer(rownames(sm))[k], ] <- sm[k, , drop = FALSE] / nw[k]
+  list(lon = g$lon, lat = g$lat, v = out)
+}
+s42d.raw <- local({
+  sT <- s42d_coarsen(s42d.ssh1, seq(120, 290, 2), seq(-20, 20, 2))
+  sN <- s42d_coarsen(s42d.ssh1, seq(110, 250, 2), seq(20, 66, 2))
+  stopifnot(identical(sT$lon, s42c.raw$T$lon), identical(sT$lat, s42c.raw$T$lat),
+            identical(sN$lon, s42c.raw$N$lon), identical(sN$lat, s42c.raw$N$lat))
+  list(T = list(lon = sT$lon, lat = sT$lat, sst = s42c.raw$T$sst[, s42d.t], ssh = sT$v),
+       N = list(lon = sN$lon, lat = sN$lat, sst = s42c.raw$N$sst[, s42d.t], ssh = sN$v))
+})
+
+# Anomalies, linear detrend, 3-month running mean over 1958-2026 (as s42c_prep)
+s42d_prep <- function(m) {
+  for (k in 1:12) { j <- s42d.mo == k; m[, j] <- m[, j] - rowMeans(m[, j, drop = FALSE]) }
+  m <- detrend_rows(m); n <- ncol(m)
+  (m + cbind(m[, 1], m[, -n]) + cbind(m[, -1], m[, n])) / 3 -
+    cbind((m[, 1] - m[, 2]) / 6, matrix(0, nrow(m), n - 2), (m[, n] - m[, n - 1]) / 6)
+}
+s42d.blocks <- list()
+for (b in c("T", "N")) for (v in c("sst", "ssh")) {
+  r  <- s42d.raw[[b]]; m <- r[[v]]
+  ok <- rowSums(is.na(m)) == 0 & (if (b == "T") s42c.keepT else TRUE)
+  X  <- s42d_prep(m[ok, , drop = FALSE]); w <- sqrt(cos(r$lat[ok] * pi / 180))
+  sv <- svd(t(X * w), nu = 30, nv = 30)
+  s42d.blocks[[paste(b, v, sep = ".")]] <-
+    list(lon = r$lon[ok], lat = r$lat[ok], w = w, pcs = sv$u %*% diag(sv$d[1:30]), eof = sv$v,
+         var.frac = sv$d^2 / sum(sv$d^2))
+}
+for (nm in names(s42d.blocks))
+  message(sprintf("LIM %s: %d boxes; cumulative variance of EOFs 4/6/10/15/20/25: %s", nm,
+                  length(s42d.blocks[[nm]]$lon),
+                  paste(round(cumsum(s42d.blocks[[nm]]$var.frac)[c(4, 6, 10, 15, 20, 25)], 3), collapse = " / ")))
+
+# ORAS5 product switch (consolidated -> operational, Jan 2015): step in the
+# area-weighted mean anomaly? 3-year mean after minus 3-year mean before
+# each January 1961-2023 (annual means detrended); share of steps at least
+# as large as 2015's. For SSH, SST and SSH with its SST-related part removed
+# (OLS on domain-mean SST): a step only in the last would point to the product.
+s42d.join <- local({
+  yr <- as.integer(format(s42d.dates, "%Y"))
+  ann_mean <- function(m, lat) {
+    ok <- rowSums(is.na(m)) == 0; m <- m[ok, ]; w <- cos(lat[ok] * pi / 180)
+    for (k in 1:12) { j <- s42d.mo == k; m[, j] <- m[, j] - rowMeans(m[, j, drop = FALSE]) }
+    ann <- tapply(as.vector(colSums(m * w) / sum(w)), yr, mean)[as.character(1958:2025)]
+    setNames(residuals(lm(ann ~ I(1958:2025))), 1958:2025)
+  }
+  step <- function(ann) {
+    d3 <- setNames(sapply(1961:2023, function(y) mean(ann[as.character(y:(y + 2))]) -
+                            mean(ann[as.character((y - 3):(y - 1))])), 1961:2023)
+    c(step.2015 = d3[["2015"]], sd.steps = sd(d3), share.as.large = mean(abs(d3) >= abs(d3[["2015"]])))
+  }
+  bind_rows(lapply(c("T", "N"), function(b) {
+    r <- s42d.raw[[b]]; a.ssh <- ann_mean(r$ssh, r$lat); a.sst <- ann_mean(r$sst, r$lat)
+    s <- rbind(ssh.cm = step(a.ssh) * c(100, 100, 1), sst.C = step(a.sst),
+               ssh.resid.cm = step(setNames(residuals(lm(a.ssh ~ a.sst)), names(a.ssh))) * c(100, 100, 1))
+    data.frame(block = b, field = rownames(s), s, r.ssh.sst = cor(a.ssh, a.sst), row.names = NULL)
+  }))
+})
+message("ORAS5 SSH: step across the Jan 2015 product switch vs all January steps:")
+print(s42d.join, digits = 3)
+
+# Region monthly anomalies on 1958-2026
+s42d.reg.raw <- local({
+  r <- t(as.matrix(fig2.monthly[s42d.t, c("GOA", "EBS")]))
+  for (k in 1:12) { j <- s42d.mo == k; r[, j] <- r[, j] - rowMeans(r[, j, drop = FALSE]) }
+  detrend_rows(r)
+})
+s42d.reg.sm <- s42d_prep(t(as.matrix(fig2.monthly[s42d.t, c("GOA", "EBS")])))
+
+# --- LIMs ------------------------------------------------------------------------------
+# k = number of PCs for (tropical SST, tropical SSH, North Pacific SST, North Pacific SSH)
+s42d_state <- function(k) {
+  nm <- c("T.sst", "T.ssh", "N.sst", "N.ssh")
+  do.call(rbind, lapply(1:4, function(i) t(s42d.blocks[[nm[i]]]$pcs[, seq_len(k[i]), drop = FALSE])))
+}
+s42d_run <- function(k, tau = s42c.tau0) {
+  x  <- s42d_state(k); f <- s42c_fit(x, tau)
+  nT <- k[1] + k[2]; nN <- k[3] + k[4]
+  iT <- seq_len(nT); iN <- nT + seq_len(nN); iNs <- nT + seq_len(k[3])
+  ev <- sort(Re(eigen(f$L, only.values = TRUE)$values), decreasing = TRUE)
+  if (ev[1] >= 0) stop("LIM ", paste(k, collapse = "/"), " has a growing mode")
+  LNN <- f$L[iN, iN]; LNT <- f$L[iN, iT]
+  ev.nn <- max(Re(eigen(LNN, only.values = TRUE)$values))
+  if (ev.nn >= 0) stop("LIM ", paste(k, collapse = "/"), ": L_NN has a growing mode (max Re ",
+                       signif(ev.nn, 2), "), so the tropically driven part diverges")
+  Phi <- s42c_expm(LNN); Gam <- solve(LNN, (Phi - diag(nN)) %*% LNT)
+  y <- matrix(0, nN, ncol(x))
+  for (t in 2:ncol(x)) y[, t] <- Phi %*% y[, t - 1] + Gam %*% x[iT, t - 1]
+  XN <- t(x[iNs, , drop = FALSE])
+  coefs <- lapply(c(GOA = "GOA", EBS = "EBS"), function(r) qr.solve(XN, s42d.reg.sm[r, ]))
+  r2 <- sapply(names(coefs), function(r)
+    1 - sum((s42d.reg.sm[r, ] - XN %*% coefs[[r]])^2) / sum(s42d.reg.sm[r, ]^2))
+  list(k = k, fit = f, x = x, y = y, coefs = coefs, r2 = r2, iT = iT, iN = iN, iNs = iNs,
+       efold = -1 / ev[1:3], efold.nn = -1 / ev.nn, nyquist = sum(abs(Arg(f$G.eig)) > 0.9 * pi),
+       trop = sapply(coefs, function(cf) as.vector(t(y[seq_len(k[3]), , drop = FALSE]) %*% cf)),
+       resolved = sapply(coefs, function(cf) as.vector(XN %*% cf)))
+}
+s42d.cfg <- list(sst     = list(main = c(10, 0, 20, 0),  small = c(8, 0, 15, 0), large = c(15, 0, 25, 0)),
+                 sst.ssh = list(main = c(10, 6, 20, 10), small = c(8, 4, 15, 6), large = c(12, 8, 25, 15)))
+s42d.runs <- lapply(s42d.cfg, function(cf) lapply(cf, s42d_run))
+for (lim in names(s42d.runs)) for (tr in names(s42d.runs[[lim]])) {
+  rn <- s42d.runs[[lim]][[tr]]
+  message(sprintf("LIM %-7s %-5s (%s): e-folding of 3 least-damped modes %s months (L_NN alone %.0f); region R2 GOA %.2f, EBS %.2f; Nyquist-flagged eigenvalues %d",
+                  lim, tr, paste(rn$k, collapse = "/"), paste(round(rn$efold, 1), collapse = " / "),
+                  rn$efold.nn, rn$r2[["GOA"]], rn$r2[["EBS"]], rn$nyquist))
+}
+
+# Tau test, both LIMs (main truncation)
+s42d.tau <- bind_rows(lapply(names(s42d.cfg), function(lim) bind_rows(lapply(1:12, function(tau) {
+  f  <- s42c_fit(s42d_state(s42d.cfg[[lim]]$main), tau)
+  ev <- sort(Re(eigen(f$L, only.values = TRUE)$values), decreasing = TRUE)
+  data.frame(lim = lim, tau0 = tau, efold1 = -1 / ev[1], efold2 = -1 / ev[2], efold3 = -1 / ev[3],
+             max.re = ev[1], nyquist = sum(abs(Arg(f$G.eig)) > 0.9 * pi))
+}))))
+message("Tau test (e-folding months of the least-damped modes, main truncations):")
+print(as.data.frame(mutate(s42d.tau, across(where(is.double), ~ round(.x, 3)))))
+
+# Lag autocorrelation of each region's EOF-resolved (smoothed) series: LIM vs observed
+s42d.acf <- bind_rows(lapply(names(s42d.runs), function(lim) {
+  rn <- s42d.runs[[lim]]$main; L <- rn$fit$L; C0 <- rn$fit$C0
+  G  <- lapply(0:36, function(tau) s42c_expm(L * tau))
+  bind_rows(lapply(c("GOA", "EBS"), function(r) {
+    cv <- numeric(nrow(L)); cv[rn$iNs] <- rn$coefs[[r]]
+    z  <- as.vector(t(rn$x[rn$iNs, , drop = FALSE]) %*% rn$coefs[[r]]); n <- length(z)
+    v0 <- sum(cv * (C0 %*% cv))
+    data.frame(lim = lim, region = r, lag = 0:36,
+               lim.acf = sapply(G, function(g) sum(cv * (g %*% C0 %*% cv))) / v0,
+               obs.acf = sapply(0:36, function(tau)
+                 (sum(z[(1 + tau):n] * z[1:(n - tau)]) / (n - tau)) / (sum(z^2) / n)))
+  }))
+}))
+message("Region lag autocorrelation at 12/24/36 months (LIM vs observed):")
+print(as.data.frame(s42d.acf %>% filter(lag %in% c(12, 24, 36)) %>%
+                      mutate(across(where(is.double), ~ round(.x, 3)))))
+
+# --- Winter series and rolling AR(1) --------------------------------------------------
+s42d.A <- winter_matrix(s42d.dates, c(11, 12, 1, 2, 3), function(y, mm) ifelse(mm %in% c(11, 12), y + 1L, y))
+s42d.years <- as.integer(colnames(s42d.A))
+stopifnot(min(s42d.years) == 1959, max(s42d.years) == 2026)
+s42d_win <- function(v) as.vector(v %*% s42d.A)
+s42d.series <- bind_rows(lapply(names(s42d.runs), function(lim)
+  bind_rows(lapply(names(s42d.runs[[lim]]), function(tr) {
+    rn <- s42d.runs[[lim]][[tr]]
+    bind_rows(lapply(c("GOA", "EBS"), function(r) {
+      orig <- s42d_win(s42d.reg.raw[r, ]); trop <- s42d_win(rn$trop[, r])
+      res  <- s42d_win(rn$resolved[, r]); b.cal <- unname(coef(lm(orig ~ trop))[2])
+      data.frame(lim = lim, truncation = tr, region = r, year = s42d.years,
+                 original = orig, tropical = trop, no.tropics = orig - trop,
+                 beta.cal = b.cal, no.tropics.cal = orig - b.cal * trop, resolved = res,
+                 ar1.original       = roll_ar1_right(detrend_lin(orig), s42.w),
+                 ar1.no.tropics     = roll_ar1_right(detrend_lin(orig - trop), s42.w),
+                 ar1.no.tropics.cal = roll_ar1_right(detrend_lin(orig - b.cal * trop), s42.w),
+                 ar1.resolved       = roll_ar1_right(detrend_lin(res), s42.w),
+                 trop.share         = roll_right(seq_along(orig), s42.w, function(i)
+                                        var(trop[i]) / var(orig[i])))
+    }))
+  }))))
+s42d.chk <- s42d.series %>% filter(lim == "sst", truncation == "main", !is.na(ar1.original)) %>%
+  inner_join(transmute(s42.reg, region, year, base), by = c("region", "year")) %>%
+  group_by(region) %>% summarise(r = cor(ar1.original, base), max.diff = max(abs(ar1.original - base)))
+message("Original AR(1) on 1959-2026 winters vs Fig. 2/4 (windows ending 1973-2026):")
+print(as.data.frame(s42d.chk), digits = 3)
+
+# --- Statistics ------------------------------------------------------------------------
+s42d_era <- function(y, yr) c(mean(y[yr %in% 2002:2010]), mean(y[yr %in% 2016:2026]))
+s42d_ptrend <- function(x, yr, b.obs, B = 9999, seed = 4243) {   # as Section 42C
+  z  <- detrend_lin(x[yr %in% ((min(s42.ends) - s42.w + 1):max(s42.ends))])
+  zc <- z - mean(z); phi <- min(max(sum(zc[-1] * zc[-length(zc)]) / sum(zc^2), -0.95), 0.95)
+  set.seed(seed)
+  S <- matrix(rnorm(B * length(z)), B); S[, 1] <- S[, 1] / sqrt(1 - phi^2)
+  for (t in 2:length(z)) S[, t] <- phi * S[, t - 1] + S[, t]
+  R  <- roll_ar1_rows(detrend_rows(S), s42.w); xs <- (s42.ends - min(s42.ends)) / 10; xc <- xs - mean(xs)
+  bs <- as.vector((R - rowMeans(R)) %*% xc) / sum(xc^2)
+  (1 + sum(abs(bs) >= abs(b.obs))) / (B + 1)
+}
+s42d_alsd <- function(y, yr) {
+  ok <- !is.na(y); i <- match(yr[ok], sort(unique(s42.long$year)))
+  r0 <- cor(y[ok], s42.perm$obs[i]); pm <- s42.perm$perm[i, , drop = FALSE]
+  c(r0, (1 + sum(abs(cor(y[ok], pm)) >= abs(r0))) / (1 + ncol(pm)))
+}
+s42d.stats <- s42d.series %>% group_by(lim, truncation, region) %>%
+  group_modify(function(d, k) {
+    eo  <- s42d_era(d$ar1.original, d$year)
+    one <- function(nm) {
+      col <- paste0("ar1.", nm); s <- s42c_stats(d, col); e <- s42d_era(d[[col]], d$year)
+      cbind(series = nm, s, era.min = e[1], era.peak = e[2],
+            rise.kept = (e[2] - e[1]) / (eo[2] - eo[1]),
+            r.with.original = if (nm == "original") NA_real_ else
+              cor(d[[col]], d$ar1.original, use = "complete.obs"),
+            p.trend = s42d_ptrend(d[[nm]], d$year, s$trend.2008.2025))
+    }
+    ts <- s42d_alsd(d$trop.share, d$year)
+    bind_rows(one("original"), one("no.tropics"), one("no.tropics.cal"), one("resolved"),
+              data.frame(series = "tropical.part",
+                         var.explained = 1 - var(d$no.tropics) / var(d$original),
+                         var.explained.cal = 1 - var(d$no.tropics.cal) / var(d$original),
+                         beta.cal = d$beta.cal[1], r.trop.original = cor(d$tropical, d$original),
+                         lag1.trop = cor(head(d$tropical, -1), tail(d$tropical, -1)),
+                         region.R2 = s42d.runs[[k$lim]][[k$truncation]]$r2[[k$region]],
+                         trop.share.mean = mean(d$trop.share, na.rm = TRUE),
+                         trop.share.r.AL.sd = ts[1], trop.share.p.AL.sd = ts[2]))
+  }) %>% ungroup()
+message("SST and SST+SSH LIMs (1959-2026 winters): AR(1) with and without the tropically driven part:")
+print(as.data.frame(s42d.stats %>% filter(series != "tropical.part") %>%
+                      select(lim, truncation, region, series, mean, last, era.min, era.peak, rise.kept,
+                             r.AL.sd, p.AL.sd, trend.2008.2025, p.trend, r.with.original) %>%
+                      mutate(across(where(is.double), ~ round(.x, 3)))))
+print(as.data.frame(s42d.stats %>% filter(series == "tropical.part") %>%
+                      select(lim, truncation, region, var.explained, var.explained.cal, beta.cal,
+                             r.trop.original, lag1.trop, region.R2, trop.share.r.AL.sd, trop.share.p.AL.sd) %>%
+                      mutate(across(where(is.double), ~ round(.x, 3)))))
+write.csv(s42d.stats, "./Output/LIM_SST_SSH_AR1_stats.csv", row.names = FALSE)
+write.csv(s42d.series, "./Output/LIM_SST_SSH_AR1_series.csv", row.names = FALSE)
+write.csv(s42d.tau, "./Output/LIM_SST_SSH_tau_test.csv", row.names = FALSE)
+write.csv(s42d.acf, "./Output/LIM_SST_SSH_region_acf.csv", row.names = FALSE)
+write.csv(s42d.join, "./Output/LIM_SST_SSH_oras5_join_check.csv", row.names = FALSE)
+
+# Truncation sweep: how the removals depend on the number of PCs. For each
+# truncation: the least-damped L and L_NN eigenvalues, Nyquist flags, and
+# (where L_NN is damped) the share of the observed rise kept and the winter
+# variance removed, raw and calibrated.
+s42d.sweep.k <- list(c(10, 0, 20, 0), c(8, 0, 15, 0), c(15, 0, 25, 0), c(12, 0, 22, 0),
+                     c(10, 6, 20, 10), c(8, 4, 15, 6), c(15, 10, 25, 15), c(12, 8, 20, 12),
+                     c(15, 8, 25, 10), c(15, 10, 25, 10), c(15, 6, 25, 15), c(12, 8, 25, 15),
+                     c(15, 10, 20, 15), c(10, 10, 20, 15), c(10, 6, 25, 15), c(12, 6, 22, 12),
+                     c(15, 8, 22, 12))
+s42d.sweep <- bind_rows(lapply(s42d.sweep.k, function(k) {
+  f  <- s42c_fit(s42d_state(k), s42c.tau0); nT <- k[1] + k[2]; iN <- nT + seq_len(k[3] + k[4])
+  out <- data.frame(lim = if (k[2] + k[4] == 0) "sst" else "sst.ssh", k = paste(k, collapse = "/"),
+                    max.re.L = max(Re(eigen(f$L, only.values = TRUE)$values)),
+                    max.re.LNN = max(Re(eigen(f$L[iN, iN], only.values = TRUE)$values)),
+                    nyquist = sum(abs(Arg(f$G.eig)) > 0.9 * pi))
+  if (out$max.re.L >= 0 || out$max.re.LNN >= 0) return(out)
+  rn <- s42d_run(k)
+  per.region <- lapply(c("GOA", "EBS"), function(r) {
+    orig <- s42d_win(s42d.reg.raw[r, ]); trop <- s42d_win(rn$trop[, r])
+    b  <- unname(coef(lm(orig ~ trop))[2])
+    eo <- s42d_era(roll_ar1_right(detrend_lin(orig), s42.w), s42d.years)
+    er <- s42d_era(roll_ar1_right(detrend_lin(orig - trop), s42.w), s42d.years)
+    ec <- s42d_era(roll_ar1_right(detrend_lin(orig - b * trop), s42.w), s42d.years)
+    setNames(data.frame((er[2] - er[1]) / (eo[2] - eo[1]), (ec[2] - ec[1]) / (eo[2] - eo[1]),
+                        1 - var(orig - trop) / var(orig), b),
+             paste0(r, c(".rise.kept.raw", ".rise.kept.cal", ".var.explained", ".beta.cal")))
+  })
+  bind_cols(out, per.region[[1]], per.region[[2]], efold1 = rn$efold[1], efold.LNN = rn$efold.nn)
+}))
+message("Truncation sweep (rise kept = share of the 2000s -> 2016-26 rise left after removal):")
+print(as.data.frame(mutate(s42d.sweep, across(where(is.double), ~ round(.x, 3)))))
+write.csv(s42d.sweep, "./Output/LIM_SST_SSH_truncation_sweep.csv", row.names = FALSE)
+
+# --- Null: stationary LIM runs, coupled vs decoupled, both LIMs ---------------------------
+s42d_sim <- function(rn, decouple, nrun = 1000, dt = 0.1, spin = 240, seed = 4244) {
+  L <- rn$fit$L; C0 <- rn$fit$C0
+  Q <- -(L %*% C0 + C0 %*% t(L)); Q <- (Q + t(Q)) / 2
+  if (decouple) { L[rn$iN, rn$iT] <- 0; L[rn$iT, rn$iN] <- 0; Q[rn$iN, rn$iT] <- 0; Q[rn$iT, rn$iN] <- 0 }
+  if (max(Re(eigen(L, only.values = TRUE)$values)) >= 0) {     # coupling can be what damps a mode
+    message("  ", paste(rn$k, collapse = "/"), if (decouple) " decoupled" else " coupled",
+            " LIM has a growing mode: this null is skipped")
+    return(NULL)
+  }
+  e  <- eigen(Q, symmetric = TRUE)
+  ev <- pmax(e$values, 0) * sum(e$values) / sum(pmax(e$values, 0))   # Penland & Matrosova
+  S  <- e$vectors %*% diag(sqrt(ev))
+  nm <- length(s42d.dates); k <- nrow(L)
+  set.seed(seed)
+  X <- matrix(0, k, nrun); out <- array(NA_real_, c(nm, nrun, 2))
+  cf <- cbind(rn$coefs$GOA, rn$coefs$EBS)
+  for (m in seq_len(spin + nm)) {
+    for (s in seq_len(round(1 / dt)))
+      X <- X + (L %*% X) * dt + S %*% matrix(rnorm(k * nrun), k) * sqrt(dt)
+    if (m > spin) out[m - spin, , ] <- t(X[rn$iNs, , drop = FALSE]) %*% cf
+  }
+  lapply(1:2, function(r) t(out[, , r]) %*% s42d.A)          # runs x winters, per region
+}
+s42d.null <- bind_rows(lapply(names(s42d.runs), function(lim) {
+  rn <- s42d.runs[[lim]]$main
+  sims <- Filter(Negate(is.null), list(coupled = s42d_sim(rn, FALSE), decoupled = s42d_sim(rn, TRUE)))
+  xs <- (s42.ends - min(s42.ends)) / 10; xc <- xs - mean(xs)
+  ends.i <- match(s42.ends, s42d.years) - (s42.w - 1)
+  bind_rows(lapply(names(sims), function(sv) bind_rows(lapply(1:2, function(r) {
+    R <- roll_ar1_rows(detrend_rows(sims[[sv]][[r]]), s42.w)
+    data.frame(lim = lim, null = sv, region = c("GOA", "EBS")[r], run = seq_len(nrow(R)),
+               sd.ar1 = apply(R, 1, sd), mean.ar1 = rowMeans(R),
+               trend.2008.2025 = as.vector((R[, ends.i] - rowMeans(R[, ends.i])) %*% xc) / sum(xc^2))
+  }))))
+}))
+s42d.null.obs <- s42d.series %>% filter(truncation == "main", !is.na(ar1.resolved)) %>%
+  group_by(lim, region) %>%
+  summarise(sd.ar1 = sd(ar1.resolved), mean.ar1 = mean(ar1.resolved),
+            trend.2008.2025 = unname(coef(lm(ar1.resolved[year %in% s42.ends] ~
+                                               I((s42.ends - min(s42.ends)) / 10)))[2]), .groups = "drop")
+s42d.null.sum <- s42d.null %>% inner_join(s42d.null.obs, by = c("lim", "region"), suffix = c("", ".obs")) %>%
+  group_by(lim, null, region) %>%
+  summarise(median.sd.ar1 = median(sd.ar1), q95.sd.ar1 = quantile(sd.ar1, 0.95),
+            p.sd.ar1 = mean(sd.ar1 >= first(sd.ar1.obs)), obs.sd.ar1 = first(sd.ar1.obs),
+            median.mean.ar1 = median(mean.ar1), obs.mean.ar1 = first(mean.ar1.obs),
+            p.trend = mean(abs(trend.2008.2025) >= abs(first(trend.2008.2025.obs))),
+            obs.trend = first(trend.2008.2025.obs), .groups = "drop")
+message("LIM null (1000 stationary runs each; EOF-resolved region series, windows ending 1973-2026):")
+print(as.data.frame(mutate(s42d.null.sum, across(where(is.double), ~ round(.x, 3)))))
+write.csv(s42d.null.sum, "./Output/LIM_SST_SSH_null.csv", row.names = FALSE)
+
+# --- Figure: AR(1) with and without the tropics; null; region autocorrelation ------------
+s42d_reg <- function(x) factor(x, levels = c("GOA", "EBS"), labels = c("Gulf of Alaska", "Eastern Bering Sea"))
+s42d.lcol <- c(original = "black", sst = "#CC79A7", sst.ssh = "#0072B2", sst.ssh.cal = "#0072B2")
+s42d.lty  <- c(original = "solid", sst = "solid", sst.ssh = "solid", sst.ssh.cal = "longdash")
+s42d.llab <- c(original = "Observed (1959-2026 winters)",
+               sst = "Tropics removed, SST-only LIM (10 + 20)",
+               sst.ssh = "Tropics removed, SST + SSH LIM (16 + 30)",
+               sst.ssh.cal = "Same, calibrated (OLS-scaled)")
+s42d.fig <- s42d.series %>% filter(!is.na(ar1.original)) %>% mutate(region = s42d_reg(region))
+s42d.main <- bind_rows(
+  s42d.fig %>% filter(lim == "sst", truncation == "main") %>%
+    transmute(region, year, series = "original", ar1 = ar1.original),
+  s42d.fig %>% filter(lim == "sst", truncation == "main") %>%
+    transmute(region, year, series = "sst", ar1 = ar1.no.tropics),
+  s42d.fig %>% filter(lim == "sst.ssh", truncation == "main") %>%
+    transmute(region, year, series = "sst.ssh", ar1 = ar1.no.tropics),
+  s42d.fig %>% filter(lim == "sst.ssh", truncation == "main") %>%
+    transmute(region, year, series = "sst.ssh.cal", ar1 = ar1.no.tropics.cal)) %>%
+  mutate(series = factor(series, levels = names(s42d.lcol)))
+p.s42d.ar1 <- ggplot(s42d.main, aes(year, ar1)) +
+  geom_hline(yintercept = 0, colour = "grey70", linewidth = 0.25) +
+  geom_line(data = filter(s42d.fig, lim == "sst.ssh", truncation != "main"),
+            aes(y = ar1.no.tropics, group = truncation), colour = s42d.lcol[["sst.ssh"]],
+            linewidth = 0.3, linetype = "dotted") +
+  geom_line(aes(colour = series, linetype = series), linewidth = 0.5) +
+  facet_wrap(~ region, ncol = 1) +
+  scale_colour_manual(values = s42d.lcol, labels = s42d.llab, name = NULL) +
+  scale_linetype_manual(values = s42d.lty, labels = s42d.llab, name = NULL) +
+  scale_x_continuous(expand = expansion(mult = 0.01)) +
+  labs(x = "Last winter of 15-winter window", y = "Winter SST AR(1)",
+       caption = paste("Dotted: SST + SSH LIM,", paste(sapply(s42d.cfg$sst.ssh[c("small", "large")], function(k)
+         sprintf("%d + %d", k[1] + k[2], k[3] + k[4])), collapse = " and "), "PCs")) +
+  guides(colour = guide_legend(ncol = 1), linetype = guide_legend(ncol = 1)) +
+  theme_grl() +
+  theme(legend.position = "bottom", legend.margin = margin(0, 0, 0, 0),
+        legend.key.height = unit(3.5, "mm"), legend.key.width = unit(8, "mm"),
+        plot.caption = element_text(size = 6, colour = "grey30"))
+s42d.ncol <- c(coupled = "#009E73", decoupled = "#E69F00", sst.coupled = "grey55")
+s42d.nlab <- c(coupled = "SST + SSH LIM, coupled", decoupled = "SST + SSH LIM, no tropical coupling",
+               sst.coupled = "SST-only LIM, coupled")
+s42d.nd <- s42d.null %>%
+  filter(lim == "sst.ssh" | null == "coupled") %>%
+  mutate(key = factor(ifelse(lim == "sst", "sst.coupled", null), levels = names(s42d.ncol)),
+         region = s42d_reg(region))
+# observed line stops just above the tallest density, below the p text
+s42d.nobs <- s42d.null.obs %>% filter(lim == "sst.ssh") %>% mutate(region = s42d_reg(region)) %>%
+  inner_join(s42d.nd %>% group_by(region, key) %>%
+               summarise(dmax = max(density(sd.ar1, adjust = 1.2)$y), .groups = "drop") %>%
+               group_by(region) %>% summarise(ytop = 1.04 * max(dmax)), by = "region")
+p.s42d.null <- ggplot(s42d.nd, aes(sd.ar1, colour = key)) +
+  geom_density(linewidth = 0.5, adjust = 1.2, key_glyph = "path") +
+  geom_segment(data = s42d.nobs, aes(x = sd.ar1, xend = sd.ar1, y = 0, yend = ytop),
+               inherit.aes = FALSE, linewidth = 0.4) +
+  geom_text(data = s42d.null.sum %>% filter(lim == "sst.ssh") %>% mutate(region = s42d_reg(region)) %>%
+              group_by(region) %>%
+              summarise(lab = paste0("observed: p = ", paste(sprintf("%.3f %s", p.sd.ar1,
+                                       ifelse(null == "coupled", "coupled", "without coupling")),
+                                       collapse = ",\n")), .groups = "drop"),
+            aes(x = -Inf, y = Inf, label = lab), inherit.aes = FALSE,
+            hjust = -0.04, vjust = 1.3, size = 6 / .pt) +
+  facet_wrap(~ region, ncol = 1) +
+  scale_colour_manual(values = s42d.ncol, labels = s42d.nlab, name = NULL) +
+  scale_y_continuous(expand = expansion(mult = c(0, 0.35))) +
+  labs(x = sprintf("SD of %d rolling AR(1) values\n(EOF-resolved series; line = observed)",
+                   sum(!is.na(filter(s42d.series, lim == "sst.ssh", truncation == "main", region == "GOA")$ar1.resolved))),
+       y = "Density of 1000 runs") +
+  guides(colour = guide_legend(ncol = 1)) +
+  theme_grl() +
+  theme(legend.position = "bottom", legend.margin = margin(0, 0, 0, 0), legend.key.height = unit(3.5, "mm"))
+s42d.acol <- c(obs = "black", sst = "#CC79A7", sst.ssh = "#0072B2")
+s42d.alab <- c(obs = "Observed", sst = "SST-only LIM", sst.ssh = "SST + SSH LIM")
+s42d.ad <- bind_rows(
+  s42d.acf %>% filter(lim == "sst") %>% transmute(region, lag, key = "obs", acf = obs.acf),
+  s42d.acf %>% transmute(region, lag, key = lim, acf = lim.acf)) %>%
+  mutate(key = factor(key, levels = names(s42d.acol)), region = s42d_reg(region))
+p.s42d.acf <- ggplot(s42d.ad, aes(lag, acf, colour = key)) +
+  geom_hline(yintercept = 0, colour = "grey70", linewidth = 0.25) +
+  geom_line(linewidth = 0.5) +
+  facet_wrap(~ region, ncol = 1) +
+  scale_colour_manual(values = s42d.acol, labels = s42d.alab, name = NULL) +
+  scale_x_continuous(breaks = seq(0, 36, 12), expand = expansion(mult = 0.01)) +
+  labs(x = "Lag (months)", y = "Autocorrelation of monthly region SST\n(EOF-resolved, 3-month smoothed)") +
+  guides(colour = guide_legend(ncol = 1)) +
+  theme_grl() +
+  theme(legend.position = "bottom", legend.margin = margin(0, 0, 0, 0), legend.key.height = unit(3.5, "mm"))
+p.s42d <- (p.s42d.ar1 | p.s42d.null | p.s42d.acf) + plot_layout(widths = c(1.45, 1, 1)) +
+  plot_annotation(tag_levels = "a")
+ggsave("./Figures/LIM_SST_SSH_tropical_coupling_AR1.png", plot = p.s42d,
+       width = grl.width.full, height = 4.8, dpi = 400, bg = "white")
+message("Saved: Figures/LIM_SST_SSH_tropical_coupling_AR1.png")
+
+# ============================================================
+# SECTION 43: H2 STEP 0 — DOES THE AEROSOL-CLOUD SIGNAL REACH THE GOA AND EBS?
+# ============================================================
+# Prompt "Clouds and aerosols" follow-up (2026-12-04). von Salzen et al. (2025,
+# Nat. Commun. 16:9433) attribute 69% of the 2003-2022 rise in CERES shortwave
+# cloud radiative effect (CRE: less reflective cloud) over 15-55N, 180E-5W to
+# falling aerosol. Their box covers the GOA polygon south of 55N and none of
+# the EBS. Before an aerosol term goes into the H2 cloud test, two checks:
+#  (a) Did cloud droplet number (Nd), aerosol optical depth (AOD), cloud
+#      fraction, droplet size and CRE change over 2003-2022 in the GOA and EBS,
+#      compared with the paper's northeast Pacific (NEP) box?
+#  (b) Does ERA5, which has no aerosol-cloud interaction (fixed droplet number,
+#      fixed aerosol climatology), reproduce the observed shortwave trend and
+#      its year-to-year variability? (H2's evidence so far is ERA5 shortwave.)
+# Data: the paper's observational archive (downloads.R Section 17), monthly
+# Jan 2003 - Dec 2022 on a T63 grid (~2.8 deg): MODIS Nd (Gryspeerdt et al.
+# 2022; the mean of 4 sampling strategies, Terra 2.1 um; each strategy is
+# also run), MISR AOD, MODIS MOD08 cloud fraction and liquid effective radius,
+# CERES EBAF Ed4.2 top-of-atmosphere SW CRE, HadCRUT5 surface temperature.
+# The archive's fields have no gaps: months without retrievals (high-latitude
+# winter) are filled. Retrieval-based fields therefore use Apr-Aug, when the
+# sun is high enough at 50-65N; CERES CRE uses Mar-Aug (H2's season) and
+# Jun-Aug (ice-free EBS).
+# Region means: each T63 cell is weighted by the cos(lat)-weighted count of
+# ERA5 0.25-deg ocean points that fall in it and inside the polygon, so the
+# polygons and land mask match the rest of the analysis. The GOA is also split
+# at 55N (inside / outside the paper's box). The NEP box series come from the
+# archive's own regional files (their ocean mask).
+# Trends: OLS per decade with a 95% CI, as in the paper (this reproduces their
+# annual NEP Nd trend, -2.9 cm-3/decade, and CRE trend, +1.18 W m-2/decade),
+# plus p with an AR(1) effective sample size.
+# (b) uses ERA5 net surface SW (ssr; Section 35's cache, W m-2 down). CERES
+# EBAF surface fluxes (downloads.R Section 18, NASA Earthdata login) are used
+# when present. Until then CERES TOA SW CRE stands in: over open ocean, a cloud
+# change alters TOA and surface net SW by close to the same amount, but ERA5's
+# ssr also carries clear-sky and surface-albedo changes (sea ice in the EBS in
+# Mar-May), so Jun-Aug is reported too.
+#
+# Output: ./Output/H2_step0_aerosol_cloud_trends_2003_2022.csv
+#         ./Output/H2_step0_ERA5_vs_CERES_2003_2022.csv
+#         ./Output/H2_step0_seasonal_series_2003_2022.csv
+#         ./Figures/H2_step0_aerosol_cloud_GOA_EBS.png
+s43.dir   <- "./Data/vonSalzen2025"
+s43.years <- 2003:2022
+s43_nc <- function(src, var, region = "global") {
+  f <- file.path(s43.dir, sprintf("OBS_%s_2003-01-01_2022-12-31_%s_%s.nc", src, var, region))
+  nc <- nc_open(f); on.exit(nc_close(nc))
+  hrs <- ncvar_get(nc, "time")                     # units differ by file: hours or days since ...
+  u   <- strsplit(nc$dim$time$units, " since ")[[1]]
+  ym  <- format(as.POSIXct(substr(u[2], 1, 19), tz = "UTC") + hrs * c(hours = 3600, days = 86400)[[u[1]]], "%Y%m")
+  stopifnot(identical(ym, format(seq(as.Date("2003-01-01"), as.Date("2022-12-01"), by = "month"), "%Y%m")))
+  v <- names(nc$var)[3]                              # the monthly field (after _clim, _std)
+  if (region == "global") {
+    list(lon = as.vector(ncvar_get(nc, "lon")), lat = as.vector(ncvar_get(nc, "lat")),
+         x = matrix(ncvar_get(nc, v), ncol = length(hrs)))   # cells (lon fastest) x months
+  } else {
+    as.vector(ncvar_get(nc, paste0(v, "_avg")))      # the archive's regional monthly mean
+  }
+}
+s43.vars <- list(Nd = c("MODIS-Gry", "Nd-mean"), Nd.BR17 = c("MODIS-Gry", "Nd-BR17"),
+                 Nd.G18 = c("MODIS-Gry", "Nd-G18"), Nd.Q06 = c("MODIS-Gry", "Nd-Q06"),
+                 Nd.Z18 = c("MODIS-Gry", "Nd-Z18"), AOD = c("MISR-JOINT", "aod"),
+                 cldfrc = c("MODIS-MOD08", "cldfrc"), reff = c("MODIS-MOD08", "reffliq"),
+                 CRE = c("CERES-EBAF", "swcre"), Ts = c("HadCRUT5", "ts"))
+s43.fld <- lapply(s43.vars, function(v) s43_nc(v[1], v[2]))
+s43.lon <- s43.fld$Nd$lon; s43.lat <- s43.fld$Nd$lat
+stopifnot(all(sapply(s43.fld, function(z) max(abs(z$lon - s43.lon)) < 1e-4 && max(abs(z$lat - s43.lat)) < 1e-4)))
+
+# ERA5 ocean points -> T63 cells
+local({
+  nc <- nc_open("./Data/era5_sst_NP_1950_2026.nc"); on.exit(nc_close(nc))
+  g  <- expand.grid(lon = to360(as.vector(ncvar_get(nc, "longitude"))), lat = as.vector(ncvar_get(nc, "latitude")))
+  oc <- !is.na(as.vector(ncvar_get(nc, "sst", start = c(1, 1, 1), count = c(-1, -1, 1))))
+  s43.pts <<- g[oc, ]
+})
+s43.pts$cell <- (findInterval(s43.pts$lat, (s43.lat[-1] + s43.lat[-length(s43.lat)]) / 2)) * length(s43.lon) +
+  (round(s43.pts$lon / diff(s43.lon[1:2])) %% length(s43.lon)) + 1
+in.g <- inpoly_vec(s43.pts$lon, s43.pts$lat, goa.poly$lon, goa.poly$lat)
+in.e <- inpoly_vec(s43.pts$lon, s43.pts$lat, ebs.poly$lon, ebs.poly$lat)
+s43.masks <- list(GOA = in.g, `GOA <55N` = in.g & s43.pts$lat < 55, `GOA >=55N` = in.g & s43.pts$lat >= 55, EBS = in.e)
+s43.w <- lapply(s43.masks, function(k) {
+  s <- tapply(cos(s43.pts$lat[k] * pi / 180), s43.pts$cell[k], sum)
+  w <- numeric(length(s43.lon) * length(s43.lat)); w[as.integer(names(s))] <- s; w
+})
+message("T63 cells per region: ", paste(names(s43.w), sapply(s43.w, function(w) sum(w > 0)), collapse = ", "))
+
+# Monthly region means (cells x months), then seasonal means per year
+s43.month <- rep(1:12, length(s43.years)); s43.yr <- rep(s43.years, each = 12)
+s43.monthly <- bind_rows(lapply(names(s43.vars), function(v) {
+  m <- s43.fld[[v]]$x
+  bind_rows(c(lapply(names(s43.w), function(r) {
+    w <- s43.w[[r]]; ok <- !is.na(m)
+    data.frame(var = v, region = r, year = s43.yr, month = s43.month,
+               value = colSums(m * w, na.rm = TRUE) / colSums(ok * w))
+  }), if (v %in% c("Nd", "AOD", "cldfrc", "reff", "CRE", "Ts"))
+    list(data.frame(var = v, region = "NEP box (paper)", year = s43.yr, month = s43.month,
+                    value = s43_nc(s43.vars[[v]][1], s43.vars[[v]][2], "nepacifics")))))
+}))
+s43.seasons <- list(`Apr-Aug` = 4:8, `Mar-Aug` = 3:8, `Jun-Aug` = 6:8, Annual = 1:12)
+s43.use <- c(Nd = "Apr-Aug", Nd.BR17 = "Apr-Aug", Nd.G18 = "Apr-Aug", Nd.Q06 = "Apr-Aug", Nd.Z18 = "Apr-Aug",
+             AOD = "Apr-Aug", cldfrc = "Apr-Aug", reff = "Apr-Aug", CRE = "Mar-Aug|Jun-Aug|Annual", Ts = "Mar-Aug")
+s43.seasonal <- bind_rows(lapply(names(s43.use), function(v) {
+  bind_rows(lapply(strsplit(s43.use[[v]], "\\|")[[1]], function(s)
+    s43.monthly %>% filter(var == v, month %in% s43.seasons[[s]]) %>%
+      group_by(var, region, year) %>% summarise(value = mean(value), .groups = "drop") %>%
+      mutate(season = s)))
+}))
+# The paper's annual numbers, as a check on the trend code (NEP Nd is annual there too)
+s43.seasonal <- bind_rows(s43.seasonal,
+  s43.monthly %>% filter(var == "Nd", region == "NEP box (paper)") %>% group_by(var, region, year) %>%
+    summarise(value = mean(value), .groups = "drop") %>% mutate(season = "Annual"))
+
+s43_trend <- function(y, yr) {
+  t <- (yr - mean(yr)) / 10; f <- lm(y ~ t); sm <- summary(f)$coefficients
+  r  <- residuals(f); r1 <- sum(r[-1] * r[-length(r)]) / sum(r^2)
+  n  <- length(y); ne <- min(n, max(3, n * (1 - r1) / (1 + r1)))
+  se <- sm[2, 2] * sqrt((n - 2) / (ne - 2))
+  data.frame(n = n, mean = mean(y), slope = sm[2, 1], lo = confint(f)[2, 1], hi = confint(f)[2, 2],
+             pct = 100 * sm[2, 1] / abs(mean(y)), p = sm[2, 4], r1 = r1,
+             p.eff = 2 * pt(-abs(sm[2, 1] / se), df = ne - 2))
+}
+s43.tr <- s43.seasonal %>% group_by(var, region, season) %>%
+  group_modify(~ s43_trend(.x$value, .x$year)) %>% ungroup()
+s43.reg.order <- c("NEP box (paper)", "GOA <55N", "GOA", "GOA >=55N", "EBS")
+s43.tr <- s43.tr %>% mutate(region = factor(region, s43.reg.order)) %>% arrange(var, season, region)
+message("Section 43 (a): 2003-2022 trends per decade (Nd cm-3, AOD 1, cldfrc fraction, reff um, CRE W m-2, Ts K)")
+print(as.data.frame(mutate(s43.tr, across(where(is.double), ~ signif(.x, 3)))), row.names = FALSE)
+message("Nd trend range across the 4 sampling strategies (Apr-Aug):")
+print(as.data.frame(s43.tr %>% filter(grepl("^Nd\\.", var)) %>% group_by(region) %>%
+  summarise(min = min(slope), max = max(slope), max.p.eff = max(p.eff), .groups = "drop")))
+write.csv(s43.tr, "./Output/H2_step0_aerosol_cloud_trends_2003_2022.csv", row.names = FALSE)
+write.csv(s43.seasonal, "./Output/H2_step0_seasonal_series_2003_2022.csv", row.names = FALSE)
+
+# Year-to-year link between droplet number and CRE (Apr-Aug, both detrended):
+# a negative r means more droplets with more reflective cloud
+s43.ndcre <- s43.monthly %>% filter(var %in% c("Nd", "CRE"), month %in% 4:8) %>%
+  group_by(var, region, year) %>% summarise(value = mean(value), .groups = "drop") %>%
+  pivot_wider(names_from = var, values_from = value) %>% group_by(region) %>%
+  summarise(r.Nd.CRE = cor(detrend_lin(Nd), detrend_lin(CRE)),
+            p = cor.test(detrend_lin(Nd), detrend_lin(CRE))$p.value, .groups = "drop")
+message("Apr-Aug droplet number vs CRE, detrended year-to-year correlation:")
+print(as.data.frame(mutate(s43.ndcre, across(where(is.double), ~ round(.x, 3)))))
+
+# --- (b) ERA5 vs CERES shortwave --------------------------------------------
+# ERA5 net surface SW against CERES: the EBAF surface flux when downloaded
+# (downloads.R Section 18), otherwise TOA SW CRE as a stand-in.
+s43.ceres.file <- "./Data/CERES/ceres_ebaf421_sw_45_70N_180_240E.rds"
+if (file.exists(s43.ceres.file)) {
+  ce <- readRDS(s43.ceres.file)
+  pts <- s43.pts[in.g | in.e, ]; kg <- in.g[in.g | in.e]
+  ci  <- floor(pts$lon - min(ce$lon) + 0.5) + 1; cj <- floor(pts$lat - min(ce$lat) + 0.5) + 1
+  okp <- ci >= 1 & ci <= length(ce$lon) & cj >= 1 & cj <= length(ce$lat)
+  cell <- (cj - 1) * length(ce$lon) + ci
+  m <- matrix(ce$sfc_net_sw_all_mon, ncol = length(ce$ym))
+  s43.obs.sw <- bind_rows(lapply(c("GOA", "EBS"), function(r) {
+    k <- okp & (if (r == "GOA") kg else !kg)
+    s <- tapply(cos(pts$lat[k] * pi / 180), cell[k], sum)
+    w <- numeric(nrow(m)); w[as.integer(names(s))] <- s
+    data.frame(region = r, year = as.integer(substr(ce$ym, 1, 4)), month = as.integer(substr(ce$ym, 5, 6)),
+               obs = colSums(m * w, na.rm = TRUE) / colSums((!is.na(m)) * w))
+  }))
+  s43.obs.label <- paste("CERES EBAF net surface SW, all sky (", ce$granule, ")")
+  s43.periods <- list(`2003-2022` = 2003:2022, `2001-2025` = 2001:2025)
+  rm(ce, m)
+} else {
+  s43.obs.sw <- s43.monthly %>% filter(var == "CRE", region %in% c("GOA", "EBS")) %>%
+    transmute(region, year, month, obs = value)
+  s43.obs.label <- "CERES TOA SW CRE (stand-in until the EBAF surface fluxes are downloaded)"
+  s43.periods <- list(`2003-2022` = 2003:2022)
+}
+s43.e5 <- read.csv("./Output/ERA5_GOA_EBS_surface_monthly_1950_2026.csv") %>% select(region, year, month, era5 = sw)
+s43.cmp <- bind_rows(lapply(names(s43.periods), function(per) {
+  bind_rows(lapply(c("Mar-Aug", "Jun-Aug"), function(s) {
+    d <- inner_join(s43.e5, s43.obs.sw, by = c("region", "year", "month")) %>%
+      filter(year %in% s43.periods[[per]], month %in% s43.seasons[[s]]) %>%
+      group_by(region, year) %>% summarise(n = n(), era5 = mean(era5), obs = mean(obs), .groups = "drop") %>%
+      filter(n == length(s43.seasons[[s]]))
+    d %>% group_by(region) %>% group_modify(function(x, key) {
+      te <- s43_trend(x$era5, x$year); to <- s43_trend(x$obs, x$year); td <- s43_trend(x$obs - x$era5, x$year)
+      ae <- detrend_lin(x$era5); ao <- detrend_lin(x$obs)
+      data.frame(period = per, season = s, years = nrow(x),
+                 trend.era5 = te$slope, trend.obs = to$slope, trend.obs.lo = to$lo, trend.obs.hi = to$hi,
+                 trend.diff = td$slope, diff.lo = td$lo, diff.hi = td$hi, diff.p = td$p.eff,
+                 r.anom = cor(ae, ao), sd.era5 = sd(ae), sd.obs = sd(ao), slope.era5.on.obs = unname(coef(lm(ae ~ ao))[2]))
+    }) %>% ungroup()
+  }))
+}))
+s43.cmp$obs.source <- s43.obs.label
+message("Section 43 (b): ERA5 net surface SW vs ", s43.obs.label, "; trends per decade, W m-2")
+print(as.data.frame(mutate(select(s43.cmp, -obs.source), across(where(is.double), ~ round(.x, 2)))), row.names = FALSE)
+write.csv(s43.cmp, "./Output/H2_step0_ERA5_vs_CERES_2003_2022.csv", row.names = FALSE)
+
+# --- Figure: Nd (Apr-Aug) and CRE (Mar-Aug), NEP box vs GOA halves and EBS ---
+s43.fig.regions <- c("NEP box (paper)" = "NE Pacific box, 15-55N\n(von Salzen et al.)",
+                     "GOA <55N" = "GOA south of 55N", "GOA >=55N" = "GOA north of 55N", "EBS" = "EBS")
+s43.fig.vars <- c(Nd = "Droplet number, Apr-Aug (cm-3)", CRE = "SW cloud radiative effect, Mar-Aug (W m-2)")
+s43_pick <- function(d) d %>% filter((var == "Nd" & season == "Apr-Aug") | (var == "CRE" & season == "Mar-Aug"),
+                                     region %in% names(s43.fig.regions)) %>%
+  mutate(var = factor(as.character(var), names(s43.fig.vars)), region = factor(as.character(region), names(s43.fig.regions)))
+s43.fd <- s43_pick(s43.seasonal)
+s43.ft <- s43_pick(s43.tr) %>%
+  mutate(lab = sprintf("%+.2f per decade, p = %.2f\n95%% CI %+.2f to %+.2f", slope, p.eff, lo, hi))
+s43.fl <- s43.fd %>% inner_join(filter(s43.ft, p.eff < 0.05) %>% select(var, region, slope, mean), by = c("var", "region")) %>%
+  group_by(var, region) %>% mutate(fit = mean + slope * (year - mean(year)) / 10) %>% ungroup()
+s43.cols <- c("NEP box (paper)" = "grey30", "GOA <55N" = "darkorange3", "GOA >=55N" = "darkorange4", "EBS" = "steelblue4")
+s43_row <- function(v, ylab, strips) {
+  ggplot(filter(s43.fd, var == v), aes(year, value, colour = region)) +
+    geom_line(linewidth = 0.35) + geom_point(size = 0.7) +
+    geom_line(data = filter(s43.fl, var == v), aes(y = fit), linetype = 2, linewidth = 0.45) +
+    geom_text(data = filter(s43.ft, var == v), aes(x = -Inf, y = Inf, label = lab), hjust = -0.04, vjust = 1.15,
+              size = 2.1, lineheight = 0.9, colour = "black", inherit.aes = FALSE) +
+    facet_wrap(~ region, nrow = 1, scales = "free_y", labeller = labeller(region = s43.fig.regions)) +
+    scale_colour_manual(values = s43.cols, guide = "none") +
+    scale_y_continuous(expand = expansion(mult = c(0.05, 0.35))) +
+    scale_x_continuous(breaks = seq(2005, 2020, 5), expand = expansion(mult = 0.02)) +
+    labs(x = NULL, y = ylab) +
+    theme_grl() +
+    (if (strips) theme(strip.text = element_text(size = 7)) else
+       theme(strip.text = element_blank(), strip.background = element_blank()))
+}
+p.s43 <- s43_row("Nd", expression(atop("Droplet number", "Apr-Aug (cm"^-3*")")), TRUE) /
+  s43_row("CRE", expression(atop("SW cloud radiative", "effect, Mar-Aug (W m"^-2*")")), FALSE)
+ggsave("./Figures/H2_step0_aerosol_cloud_GOA_EBS.png", plot = p.s43,
+       width = grl.width.full, height = 3.6, dpi = 300)
+
+# ============================================================
+# SECTION 44: H2 TEST 1 — SEASONAL LAG-AUTOCORRELATION CURVES BY ERA
+# ============================================================
+# Prompt "H2 test" (2026-12-05): test 1 of H2 in
+# Docs/Reset_AL_SD_AR1_hypotheses.pdf. As in Deser et al. (2003, Figs. 6 and
+# 15), the March SST anomaly is correlated with the anomalies of the next 24
+# months at the same place. Normally the curve falls to a summer minimum (the
+# shallow summer mixed layer loses the winter anomaly) and rises again the
+# next winter, when the anomaly stored beneath the summer layer is mixed back
+# up. Between low- and high-AR(1) eras the hypotheses predict:
+#   H2 (summer SST-cloud feedback)            the summer minimum fills in
+#   H1 (forcing memory) and H3 (weaker        the summer dip stays; only the
+#      winter damping, larger Heff)            winter rebound rises
+# Eras: 15-winter windows of Fig. 2's rolling AR(1) (Section 21; windows are
+# labelled by their last winter). The 1980s peak and the 2000s minimum are
+# the windows with the highest (ending in the 1980s) and lowest (ending in
+# the 2000s) GOA-EBS mean AR(1): winters 1972-1986 and 1988-2002. The third
+# is the test plan's 2011-2025. The base Marches are each window's first 14
+# winters, so the March-to-March (lag 12) pairs are the window's 14
+# winter-to-winter pairs; longer lags reach up to 24 months past the last
+# base March (Mar 2026 for 2011-2025, the last month on file).
+# Data: monthly ERA5 SST, Apr 1950 - Mar 2026 (76 April-March years). Each
+# calendar month's series has its own straight line removed: the per-month
+# form of the full-record detrend behind the AR(1). Correlations are Pearson
+# over an era's 14 base years. Variant era.dt also removes one straight line
+# from each era's own span (first base March to 24 months past the last), so
+# a drift inside an era cannot pass for persistence (cf. Section 42A).
+# Statistics, fixed from Deser's curves before these were computed:
+#   S  summer level   mean correlation over Jul-Sep of year 0 (lags 4-6)
+#   W  winter level   mean over Dec-Mar of the next winter (lags 9-12)
+#   D  rebound        W - S
+# compared as 2011-2025 minus each earlier era, and 1980s minus 2000s.
+# Surrogates: multivariate phase randomisation (Prichard & Theiler 1994). A
+# place's 12 calendar-month series (76 years each) all get the same random
+# Fourier phases. That keeps every auto- and cross-spectrum among the calendar
+# months, so the full record's seasonal lag-correlation structure, its
+# re-emergence and its decadal variance are all kept; what goes is any change
+# in that structure over time. Under this null the eras differ only by
+# sampling. One set of phases serves every place, so the surrogates also keep
+# the spatial coherence the field test needs. Surrogates are detrended
+# exactly as the data. p is two-sided: (1 + #{|surrogate| >= |observed|}) /
+# (B + 1).
+# Region series: Fig. 2's ERA5 polygon means (Section 21). Robustness: the
+# range of each difference when one base year is left out, and base months
+# February and April (S and W keep their calendar months).
+# Maps (Deser Fig. 15): ERA5 0.25-deg SST averaged into 1-deg boxes over
+# Section 33's domain (160-250E, 20-66N), boxes with at least 4 ocean cells.
+# Boxes whose March or Dec-Mar SST barely varies within an era (SD < 0.05 C:
+# held at the freezing point under sea ice) are left out. Per-box p from the
+# same surrogates; Benjamini-Hochberg FDR per map and the q <= 0.05 contour.
+# Field significance (Livezey & Chen 1983): the cos(lat)-weighted share of
+# boxes with p <= 0.05, against the same share in each surrogate (scored
+# against the other surrogates). Each difference map is also correlated
+# (cos(lat)-weighted, over boxes) with Section 33's observed trend in SST
+# AR(1) (windows ending 2008-2025, averaged to the same boxes), with p from
+# the same surrogates: does the summer change sit where AR(1) rose?
+# Requires Section 21 and, for the maps, Sections 1 and 5 (the standard
+# workspace); the pattern test also reads Section 33's cache. The surrogate
+# run takes about a minute on 16 cores; its results are cached.
+#
+# Output: ./Output/H2_test1_lag_acf_region_curves.csv
+#         ./Output/H2_test1_lag_acf_region_tests.csv
+#         ./Output/H2_test1_lag_acf_map_summary.csv
+#         ./Output/H2_test1_lag_acf_boxes.csv
+#         ./Figures/H2_test1_lag_acf_regions.png
+#         ./Figures/H2_test1_lag_acf_maps.png
+#         ./Figures/H2_test1_lag_acf_era_maps.png
+
+s44.box.cache <- "./Data/era5_sst_NP_1deg_boxes_1950_2026.rds"   # gitignored
+s44.mc.cache  <- "./Data/H2_test1_lag_acf_surrogates.rds"        # gitignored
+s44.B   <- 1999
+s44.K   <- 24L                               # lags, months after the base month
+s44.lag <- list(S = 4:6, W = 9:12)           # from March; shifted for Feb/Apr bases
+s44.ny  <- 76L                               # April-March years, Apr 1950 - Mar 2026
+s44.cal <- rep(c(4:12, 1:3), s44.ny)         # calendar month of each column
+s44_col <- function(Y) 12L * (Y - 1950L)     # column of March of year Y
+s44.var <- c("base", "era.dt")
+s44.off <- c(Feb = -1L, Mar = 0L, Apr = 1L)  # base month, relative to March
+
+# --- Eras ----------------------------------------------------------------------
+s44.roll <- fig2.roll %>% filter(!is.na(ar1)) %>% group_by(year) %>%
+  filter(n() == 2) %>% summarise(ar1 = mean(ar1), .groups = "drop")
+s44.end <- c(e1980s   = with(filter(s44.roll, year %in% 1980:1989), year[which.max(ar1)]),
+             min2000s = with(filter(s44.roll, year %in% 2000:2009), year[which.min(ar1)]),
+             late     = 2025L)
+s44.end  <- setNames(as.integer(s44.end), names(s44.end))
+s44.eras <- lapply(s44.end, function(e) (e - 14L):(e - 1L))    # base Marches
+s44.era.lab <- setNames(sprintf("%d-%d", s44.end - 14L, s44.end), names(s44.end))
+s44.ctr <- list(late.min   = c("late", "min2000s"),
+                late.1980s = c("late", "e1980s"),
+                e1980s.min = c("e1980s", "min2000s"))
+s44.ctr.lab <- sapply(s44.ctr, function(k) paste(s44.era.lab[[k[1]]], "minus", s44.era.lab[[k[2]]]))
+message("Section 44 eras (winters; GOA/EBS mean 15-yr AR(1)): ",
+        paste(sprintf("%s %.2f", s44.era.lab, s44.roll$ar1[match(s44.end, s44.roll$year)]),
+              collapse = ", "))
+
+# --- Data: rows = GOA, EBS, then 1-deg boxes; columns Apr 1950 - Mar 2026 -------
+s44_apr_mar <- function(d) {
+  d <- d[order(d$year, d$month), ]
+  d <- d[(d$year > 1950 | d$month >= 4) & (d$year < 2026 | d$month <= 3), ]
+  stopifnot(nrow(d) == 12 * s44.ny, identical(as.integer(d$month), s44.cal))
+  d
+}
+# Each calendar month's own straight line removed, row by row
+s44_dt_cal <- function(X) {
+  for (k in 1:12) { j <- which(s44.cal == k); X[, j] <- detrend_rows(X[, j, drop = FALSE]) }
+  X
+}
+if (file.exists(s44.box.cache)) {
+  s44.box <- readRDS(s44.box.cache)
+} else {
+  s44.box <- local({
+    nc <- nc_open("./Data/era5_sst_NP_1950_2026.nc"); on.exit(nc_close(nc))
+    lon <- to360(as.vector(ncvar_get(nc, "longitude"))); lat <- as.vector(ncvar_get(nc, "latitude"))
+    dts <- as.Date(as.POSIXct(ncvar_get(nc, "valid_time"), origin = "1970-01-01", tz = "UTC"))
+    ti <- which(dts >= as.Date("1950-04-01") & dts <= as.Date("2026-03-31"))
+    ei <- which(lon >= 160 & lon < 250); ej <- which(lat >= 20 & lat < 66)
+    stopifnot(length(ti) == 12 * s44.ny, all(diff(ti) == 1), all(diff(ei) == 1), all(diff(ej) == 1))
+    g <- expand.grid(lon = lon[ei], lat = lat[ej])
+    m <- matrix(ncvar_get(nc, "sst", start = c(min(ei), min(ej), min(ti)),
+                          count = c(length(ei), length(ej), length(ti))), nrow = nrow(g))
+    ok  <- rowSums(is.na(m)) == 0                   # ocean cells with every month
+    key <- sprintf("%.1f_%.1f", floor(g$lon[ok]) + 0.5, floor(g$lat[ok]) + 0.5)
+    s <- rowsum(m[ok, ], key); n <- rowsum(rep(1, sum(ok)), key)[, 1]
+    keep <- n >= 4
+    ll <- matrix(as.numeric(unlist(strsplit(rownames(s)[keep], "_"))), ncol = 2, byrow = TRUE)
+    list(lon = ll[, 1], lat = ll[, 2], n.cells = unname(n[keep]), dates = dts[ti],
+         sst = unname(s[keep, , drop = FALSE] / n[keep]) - 273.15)
+  })
+  saveRDS(s44.box, s44.box.cache, compress = "xz")
+  message("Saved: ", s44.box.cache)
+}
+stopifnot(identical(as.integer(format(s44.box$dates, "%m")), s44.cal))
+s44.reg <- s44_apr_mar(fig2.monthly)
+s44.X   <- s44_dt_cal(rbind(GOA = s44.reg$GOA, EBS = s44.reg$EBS, s44.box$sst))
+s44.nr  <- nrow(s44.X); s44.ib <- 3:s44.nr
+
+# --- Lag correlations from the base month ---------------------------------------
+s44_rowcor <- function(A, B) {
+  A <- A - rowMeans(A); B <- B - rowMeans(B)
+  rowSums(A * B) / sqrt(rowSums(A^2) * rowSums(B^2))
+}
+# Rows x lags 0..K for base years `base`; `off` moves the base month from
+# March; era.dt removes one line from the span of the era `span.of`
+s44_curves <- function(X, base, era.dt = FALSE, off = 0L, K = s44.K, span.of = base) {
+  b0   <- s44_col(base) + off
+  span <- (s44_col(min(span.of)) + off):(s44_col(max(span.of)) + off + K)
+  stopifnot(min(span) >= 1, max(span) <= ncol(X))
+  Z <- X[, span, drop = FALSE]
+  if (era.dt) Z <- detrend_rows(Z)
+  bi <- b0 - min(span) + 1L
+  do.call(cbind, lapply(0:K, function(k) s44_rowcor(Z[, bi, drop = FALSE], Z[, bi + k, drop = FALSE])))
+}
+s44_SW <- function(C, off = 0L) cbind(S = rowMeans(C[, s44.lag$S - off + 1L, drop = FALSE]),
+                                      W = rowMeans(C[, s44.lag$W - off + 1L, drop = FALSE]))
+# Everything the tests need from one data set (observed or surrogate):
+#   cur  region curves, March base   [region, lag, variant.era]
+#   sw   S and W for every row       [row, stat, variant.era]
+#   rob  region S and W, Feb/Apr     [region, stat, variant.era.offset]
+s44_summ <- function(X) {
+  cur <- sw <- rob <- list()
+  for (v in s44.var) for (e in names(s44.eras)) {
+    k <- paste(v, e, sep = ".")
+    C <- s44_curves(X, s44.eras[[e]], era.dt = v == "era.dt")
+    cur[[k]] <- C[1:2, , drop = FALSE]
+    sw[[k]]  <- s44_SW(C)
+    for (o in s44.off[s44.off != 0])
+      rob[[paste(k, o, sep = ".")]] <-
+        s44_SW(s44_curves(X[1:2, , drop = FALSE], s44.eras[[e]], v == "era.dt", o, K = 13L), o)
+  }
+  list(cur = simplify2array(cur), sw = simplify2array(sw), rob = simplify2array(rob))
+}
+s44.obs  <- s44_summ(s44.X)
+s44.full <- s44_curves(s44.X[1:2, , drop = FALSE], 1951:2024)   # all base years
+
+# Boxes kept for the maps: March and Dec-Mar SST vary within every era
+s44_rowsd <- function(A) sqrt(rowSums((A - rowMeans(A))^2) / (ncol(A) - 1))
+s44.sdmin <- do.call(pmin, lapply(s44.eras, function(b)
+  do.call(pmin, lapply(c(0L, s44.lag$W), function(k) s44_rowsd(s44.X[, s44_col(b) + k, drop = FALSE])))))
+s44.keep <- s44.sdmin[s44.ib] >= 0.05
+s44.w    <- cos(s44.box$lat * pi / 180)
+message(sprintf("Section 44 maps: %d of %d 1-deg boxes kept (%d held near freezing in an era)",
+                sum(s44.keep), length(s44.keep), sum(!s44.keep)))
+
+# Observed differences, rows x (variant, contrast, stat)
+s44_stat <- function(sw, st, k) if (st == "D") sw[, "W", k] - sw[, "S", k] else sw[, st, k]
+s44_delta <- function(sw, v, cn, st) {
+  k <- paste(v, s44.ctr[[cn]], sep = ".")
+  s44_stat(sw, st, k[1]) - s44_stat(sw, st, k[2])
+}
+
+# Section 33's observed AR(1) trend map on the 1-deg boxes (NA without its cache)
+s44.trd <- local({
+  f <- "./Data/MOM6_NEP/obs_vs_mom6_AR1_trend_mc.rds"
+  if (!file.exists(f)) return(rep(NA_real_, length(s44.box$lon)))
+  b <- readRDS(f) %>% filter(source == "obs", var == "sst.ar1.trend") %>%
+    mutate(lon = floor(lon) + 0.5, lat = floor(lat) + 0.5) %>%
+    group_by(lon, lat) %>% summarise(t = mean(beta), .groups = "drop")
+  b$t[match(paste(s44.box$lon, s44.box$lat), paste(b$lon, b$lat))]
+})
+# Weighted correlation of each column of X with y
+s44_wcor <- function(X, y, w) {
+  w <- w / sum(w); y <- y - sum(w * y); X <- sweep(X, 2, colSums(w * X))
+  colSums(w * X * y) / sqrt(colSums(w * X^2) * sum(w * y^2))
+}
+
+# --- Surrogates (cached: the per-box surrogate fields are not kept) --------------
+if (file.exists(s44.mc.cache)) {
+  message("Loading cached surrogate results: ", s44.mc.cache)
+  s44.mc <- readRDS(s44.mc.cache)
+} else {
+  t0 <- Sys.time()
+  s44.FY <- local({
+    Y <- aperm(array(s44.X, c(s44.nr, 12, s44.ny)), c(3, 1, 2))   # years x rows x months
+    dim(Y) <- c(s44.ny, s44.nr * 12)
+    mvfft(Y)
+  })
+  s44_surrogate <- function(phase = NULL) {
+    h  <- (s44.ny - 1L) %/% 2L
+    th <- if (is.null(phase)) runif(h, 0, 2 * pi) else phase
+    ph <- c(1, exp(1i * th), if (s44.ny %% 2 == 0) 1, rev(exp(-1i * th)))
+    S  <- Re(mvfft(s44.FY * ph, inverse = TRUE)) / s44.ny
+    S  <- aperm(array(S, c(s44.ny, s44.nr, 12)), c(2, 3, 1))
+    dim(S) <- c(s44.nr, 12 * s44.ny)
+    s44_dt_cal(S)
+  }
+  stopifnot(max(abs(s44_surrogate(rep(0, (s44.ny - 1L) %/% 2L)) - s44.X)) < 1e-9)
+  old.rng <- RNGkind("L'Ecuyer-CMRG")[1]; set.seed(44)
+  cores <- max(1, parallel::detectCores() - 2)
+  reps  <- split(seq_len(s44.B), cut(seq_len(s44.B), cores, labels = FALSE))
+  res   <- unlist(parallel::mclapply(reps, function(r) lapply(r, function(i) s44_summ(s44_surrogate())),
+                                     mc.cores = cores, mc.set.seed = TRUE), recursive = FALSE)
+  RNGkind(old.rng)
+  stopifnot(length(res) == s44.B)
+  sw <- simplify2array(lapply(res, `[[`, "sw"))                  # [row, stat, variant.era, B]
+
+  # Per-box tests: p, field significance (Livezey & Chen 1983), domain mean
+  ib <- s44.ib[s44.keep]; w <- s44.w[s44.keep]
+  tk <- is.finite(s44.trd[ib - 2]); tr <- s44.trd[ib - 2][tk]
+  box <- list(); field <- NULL
+  for (v in s44.var) for (cn in names(s44.ctr)) for (st in c("S", "W", "D")) {
+    k  <- paste(v, s44.ctr[[cn]], sep = ".")
+    ds <- if (st == "D") (sw[ib, "W", k[1], ] - sw[ib, "S", k[1], ]) - (sw[ib, "W", k[2], ] - sw[ib, "S", k[2], ])
+          else sw[ib, st, k[1], ] - sw[ib, st, k[2], ]
+    ds[!is.finite(ds)] <- 0
+    d  <- s44_delta(s44.obs$sw, v, cn, st)[ib]
+    p  <- (1 + rowSums(abs(ds) >= abs(d))) / (s44.B + 1)
+    # each surrogate's own p, from its rank among the other surrogates
+    rk <- t(apply(abs(ds), 1, rank, ties.method = "min"))
+    ps <- (1 + s44.B - rk) / s44.B
+    share.s <- colSums(w * (ps <= 0.05)) / sum(w)
+    share.o <- sum(w * (p <= 0.05)) / sum(w)
+    dm.s <- colSums(w * ds) / sum(w); dm.o <- sum(w * d) / sum(w)
+    pr.o <- if (any(tk)) s44_wcor(matrix(d[tk]), tr, w[tk]) else NA_real_
+    pr.s <- if (any(tk)) s44_wcor(ds[tk, , drop = FALSE], tr, w[tk]) else NA_real_
+    box[[paste(v, cn, st, sep = "|")]] <- data.frame(row = ib, variant = v, contrast = cn, stat = st,
+                                                     delta = d, pval = p, null.sd = apply(ds, 1, sd))
+    field <- bind_rows(field, data.frame(
+      variant = v, contrast = cn, stat = st, boxes = length(ib),
+      share.positive = sum(w * (d > 0)) / sum(w), domain.mean = dm.o,
+      p.domain.mean = (1 + sum(abs(dm.s) >= abs(dm.o))) / (s44.B + 1),
+      share.p05 = share.o, share.p05.null.median = median(share.s),
+      share.p05.null.q95 = unname(quantile(share.s, 0.95)),
+      field.p = (1 + sum(share.s >= share.o)) / (s44.B + 1),
+      pattern.r.AR1.trend = pr.o,
+      p.pattern = (1 + sum(abs(pr.s) >= abs(pr.o))) / (s44.B + 1)))
+  }
+  s44.mc <- list(B = s44.B, seed = 44,
+                 cur = simplify2array(lapply(res, `[[`, "cur")),   # [region, lag, variant.era, B]
+                 rob = simplify2array(lapply(res, `[[`, "rob")),   # [region, stat, variant.era.off, B]
+                 swr = sw[1:2, , , , drop = FALSE],               # [region, stat, variant.era, B]
+                 box = box, field = field)
+  rm(res, sw); gc()
+  saveRDS(s44.mc, s44.mc.cache, compress = "xz")
+  message(sprintf("Saved: %s (%.1f min)", s44.mc.cache, as.numeric(Sys.time() - t0, units = "mins")))
+}
+stopifnot(s44.mc$B == s44.B)
+
+# --- Region tests ----------------------------------------------------------------
+s44.regs <- c("GOA", "EBS")
+s44_k3 <- function(a, k) {               # a[, , k, ...], other dimensions kept
+  i <- rep(list(TRUE), length(dim(a))); i[[3]] <- k
+  do.call(`[`, c(list(a), i, list(drop = FALSE)))
+}
+s44.obs.reg <- list(swr = s44.obs$sw[1:2, , , drop = FALSE], rob = s44.obs$rob)
+s44_reg_sw <- function(obj, o, k)        # region S and W, [region, stat, 1(, B)]
+  if (o == 0L) s44_k3(obj$swr, k) else s44_k3(obj$rob, paste(k, o, sep = "."))
+s44_reg_val <- function(a, r, st) {      # a: [region, stat, 1(, B)]
+  if (st == "D") a[r, "W", 1, ] - a[r, "S", 1, ] else a[r, st, 1, ]
+}
+s44_reg_val1 <- function(a, r, st) if (st == "D") a[r, "W", 1] - a[r, "S", 1] else a[r, st, 1]
+s44.reg.tests <- NULL
+for (bm in names(s44.off)) for (v in s44.var) for (r in 1:2) for (st in c("S", "W", "D")) {
+  o <- s44.off[[bm]]
+  for (e in names(s44.eras)) {           # each era against the stationary null
+    k <- paste(v, e, sep = ".")
+    x <- s44_reg_val1(s44_reg_sw(s44.obs.reg, o, k), r, st)
+    xs <- s44_reg_val(s44_reg_sw(s44.mc, o, k), r, st)
+    s44.reg.tests <- bind_rows(s44.reg.tests, data.frame(
+      test = "era vs stationary null", region = s44.regs[r], base.month = bm, variant = v,
+      stat = st, comparison = s44.era.lab[[e]], value = x, null.q05 = unname(quantile(xs, 0.05)),
+      null.q50 = median(xs), null.q95 = unname(quantile(xs, 0.95)),
+      pval = min(1, 2 * min(1 + sum(xs >= x), 1 + sum(xs <= x)) / (s44.B + 1))))
+  }
+  for (cn in names(s44.ctr)) {
+    k  <- paste(v, s44.ctr[[cn]], sep = ".")
+    a  <- s44_reg_val1(s44_reg_sw(s44.obs.reg, o, k[1]), r, st)
+    b  <- s44_reg_val1(s44_reg_sw(s44.obs.reg, o, k[2]), r, st)
+    ds <- s44_reg_val(s44_reg_sw(s44.mc, o, k[1]), r, st) - s44_reg_val(s44_reg_sw(s44.mc, o, k[2]), r, st)
+    # leave one base year out of either era
+    loo <- unlist(lapply(s44.ctr[[cn]], function(e) sapply(s44.eras[[e]], function(y) {
+      val <- function(ee) {
+        bs <- if (ee == e) setdiff(s44.eras[[ee]], y) else s44.eras[[ee]]
+        sw1 <- s44_SW(s44_curves(s44.X[r, , drop = FALSE], bs, v == "era.dt", o,
+                                 K = if (o == 0L) s44.K else 13L, span.of = s44.eras[[ee]]), o)
+        if (st == "D") sw1[, "W"] - sw1[, "S"] else sw1[, st]
+      }
+      setNames(val(s44.ctr[[cn]][1]) - val(s44.ctr[[cn]][2]), paste(e, y))
+    })))
+    s44.reg.tests <- bind_rows(s44.reg.tests, data.frame(
+      test = "era difference", region = s44.regs[r], base.month = bm, variant = v, stat = st,
+      comparison = s44.ctr.lab[[cn]], value.a = a, value.b = b, value = a - b,
+      null.sd = sd(ds), pval = (1 + sum(abs(ds) >= abs(a - b))) / (s44.B + 1),
+      loo.min = min(loo), loo.max = max(loo),
+      loo.most.influential = sub("^[^ ]+ ", "", names(loo)[which.max(abs(loo - (a - b)))])))
+  }
+}
+s44.reg.tests <- s44.reg.tests %>% select(test, region, base.month, variant, stat, comparison,
+                                          value.a, value.b, value, everything())
+message("Section 44 region tests, March base (S = Jul-Sep, W = Dec-Mar, D = W - S):")
+print(as.data.frame(s44.reg.tests %>% filter(test == "era difference", base.month == "Mar") %>%
+  select(region, variant, stat, comparison, value.a, value.b, value, pval, loo.min, loo.max) %>%
+  mutate(across(where(is.double), ~ round(.x, 3)))), row.names = FALSE)
+write.csv(s44.reg.tests, "./Output/H2_test1_lag_acf_region_tests.csv", row.names = FALSE)
+
+# --- Region curves with pointwise null ranges ---------------------------------------
+s44.mon <- c("Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec", "Jan", "Feb")
+s44.reg.curves <- NULL
+for (v in s44.var) for (r in 1:2) {
+  for (e in names(s44.eras)) {
+    k <- paste(v, e, sep = ".")
+    s44.reg.curves <- bind_rows(s44.reg.curves, data.frame(
+      type = "era", region = s44.regs[r], variant = v, curve = s44.era.lab[[e]], lag = 0:s44.K,
+      value = s44.obs$cur[r, , k],
+      null.lo = apply(s44.mc$cur[r, , k, ], 1, quantile, 0.025),
+      null.hi = apply(s44.mc$cur[r, , k, ], 1, quantile, 0.975)))
+  }
+  if (v == "base")
+    s44.reg.curves <- bind_rows(s44.reg.curves, data.frame(
+      type = "all years", region = s44.regs[r], variant = v, curve = "1951-2026", lag = 0:s44.K,
+      value = s44.full[r, ]))
+  for (cn in names(s44.ctr)) {
+    k  <- paste(v, s44.ctr[[cn]], sep = ".")
+    ds <- s44.mc$cur[r, , k[1], ] - s44.mc$cur[r, , k[2], ]
+    s44.reg.curves <- bind_rows(s44.reg.curves, data.frame(
+      type = "difference", region = s44.regs[r], variant = v, curve = s44.ctr.lab[[cn]], lag = 0:s44.K,
+      value = s44.obs$cur[r, , k[1]] - s44.obs$cur[r, , k[2]],
+      null.lo = apply(ds, 1, quantile, 0.025), null.hi = apply(ds, 1, quantile, 0.975)))
+  }
+}
+s44.reg.curves <- s44.reg.curves %>%
+  mutate(month = s44.mon[lag %% 12 + 1], year = paste("year", lag %/% 12)) %>%
+  relocate(month, year, .after = lag)
+write.csv(s44.reg.curves, "./Output/H2_test1_lag_acf_region_curves.csv", row.names = FALSE)
+
+# --- Box results and map summary -----------------------------------------------------
+s44.box.res <- bind_rows(lapply(s44.mc$box, function(b)
+  data.frame(lon = s44.box$lon[b$row - 2], lat = s44.box$lat[b$row - 2],
+             variant = b$variant, contrast = b$contrast, stat = b$stat,
+             value = b$delta, pval = b$pval, null.sd = b$null.sd) %>%
+    mutate(qval = p.adjust(pval, method = "BH"))))
+s44.box.lev <- bind_rows(lapply(s44.var, function(v) bind_rows(lapply(names(s44.eras), function(e)
+  bind_rows(lapply(c("S", "W", "D"), function(st)
+    data.frame(lon = s44.box$lon[s44.keep], lat = s44.box$lat[s44.keep], variant = v,
+               contrast = s44.era.lab[[e]], stat = st,
+               value = s44_stat(s44.obs$sw, st, paste(v, e, sep = "."))[s44.ib][s44.keep])))))))
+write.csv(bind_rows(mutate(s44.box.lev, type = "era level"),
+                    mutate(s44.box.res, type = "era difference",
+                           contrast = unname(s44.ctr.lab[contrast]))) %>%
+            relocate(type, .after = lat) %>% rename(era.or.contrast = contrast),
+          "./Output/H2_test1_lag_acf_boxes.csv", row.names = FALSE)
+s44.map.summary <- s44.mc$field %>%
+  left_join(s44.box.res %>% group_by(variant, contrast, stat) %>%
+              summarise(boxes.p05 = sum(pval <= 0.05), boxes.fdr05 = sum(qval <= 0.05), .groups = "drop"),
+            by = c("variant", "contrast", "stat")) %>%
+  mutate(contrast = unname(s44.ctr.lab[contrast]))
+message("Section 44 maps (area-weighted shares; field p from the surrogates):")
+print(as.data.frame(mutate(s44.map.summary, across(where(is.double), ~ round(.x, 3)))), row.names = FALSE)
+write.csv(s44.map.summary, "./Output/H2_test1_lag_acf_map_summary.csv", row.names = FALSE)
+
+# --- Figure 1: region curves (Deser et al. 2003, Fig. 6) -------------------------------
+# Top: each era's curve, the all-years curve and the 95% range of a 14-year
+# era's curve under the stationary null (pooled over eras). Bottom: 2011-2025
+# minus each earlier era, with the null's pointwise 95% range, and the
+# window tests' p (S = Jul-Sep, W = Dec-Mar shaded). Base variant.
+s44.era.cols <- c("#CC79A7", "#009E73", "#D55E00")      # Okabe-Ito; not the region colours
+names(s44.era.cols) <- s44.era.lab
+s44.ctr.cols <- setNames(s44.era.cols[s44.era.lab[c("min2000s", "e1980s")]],
+                         s44.ctr.lab[c("late.min", "late.1980s")])
+s44.mlab <- c("Mar\nyr 0", "Jun", "Sep", "Dec", "Mar\nyr 1", "Jun", "Sep", "Dec", "Mar\nyr 2")
+s44.reg.names <- c(GOA = "Gulf of Alaska", EBS = "Eastern Bering Sea")
+s44.win <- data.frame(xmin = c(3.5, 8.5), xmax = c(6.5, 12.5))
+s44_fig_base <- function() list(
+  geom_rect(data = s44.win, aes(xmin = xmin, xmax = xmax, ymin = -Inf, ymax = Inf),
+            fill = "grey92", inherit.aes = FALSE),
+  geom_hline(yintercept = 0, colour = "grey60", linewidth = 0.25),
+  facet_wrap(~ region, nrow = 1, labeller = labeller(region = s44.reg.names)),
+  scale_x_continuous(breaks = seq(0, 24, 3), labels = s44.mlab, expand = expansion(mult = 0.01)),
+  theme_grl(),
+  theme(legend.key.width = unit(5, "mm"), legend.key.height = unit(3, "mm"),
+        legend.text = element_text(size = 7), panel.spacing.x = unit(6, "mm")))
+s44.fd <- s44.reg.curves %>% filter(variant == "base") %>%
+  mutate(region = factor(region, s44.regs))
+s44.band <- s44.fd %>% filter(type == "era") %>% group_by(region, lag) %>% summarise(
+  lo = quantile(as.vector(s44.mc$cur[as.character(region[1]) == s44.regs, lag[1] + 1,
+                                     paste("base", names(s44.eras), sep = "."), ]), 0.025),
+  hi = quantile(as.vector(s44.mc$cur[as.character(region[1]) == s44.regs, lag[1] + 1,
+                                     paste("base", names(s44.eras), sep = "."), ]), 0.975),
+  .groups = "drop")
+s44.lines <- filter(s44.fd, type != "difference") %>%
+  mutate(curve = factor(ifelse(type == "all years", "All years, 1951-2026", curve),
+                        c(s44.era.lab, "All years, 1951-2026")))
+p.s44.top <- ggplot() + s44_fig_base() +
+  geom_ribbon(data = s44.band, aes(x = lag, ymin = lo, ymax = hi, fill = "Stationary null, 95% range"),
+              alpha = 0.7) +
+  geom_line(data = s44.lines, aes(lag, value, colour = curve, linetype = curve), linewidth = 0.5) +
+  scale_colour_manual(values = c(s44.era.cols, "All years, 1951-2026" = "black"), name = NULL) +
+  scale_linetype_manual(values = c(setNames(rep("solid", 3), s44.era.lab), "All years, 1951-2026" = "22"),
+                        name = NULL) +
+  scale_fill_manual(values = "grey75", name = NULL) +
+  labs(x = NULL, y = "Correlation with March SST", tag = "(a)")
+s44.dd <- filter(s44.fd, type == "difference", curve %in% s44.ctr.lab[c("late.min", "late.1980s")]) %>%
+  mutate(curve = factor(curve, s44.ctr.lab[c("late.min", "late.1980s")]))
+s44.dband <- s44.dd %>% group_by(region, lag) %>%
+  summarise(lo = min(null.lo), hi = max(null.hi), .groups = "drop")
+s44.ytop <- max(s44.dd$value, s44.dband$hi)
+s44.plab <- s44.reg.tests %>%
+  filter(test == "era difference", base.month == "Mar", variant == "base", stat %in% c("S", "W"),
+         comparison %in% levels(s44.dd$curve)) %>%
+  mutate(region = factor(region, s44.regs), curve = factor(comparison, levels(s44.dd$curve)),
+         x0 = ifelse(stat == "S", 3.7, 8.7), y = s44.ytop + 0.22 * (2 - as.integer(curve)) + 0.12,
+         lab = sprintf("p = %.2f", pval))
+p.s44.bot <- ggplot() + s44_fig_base() +
+  geom_ribbon(data = s44.dband, aes(x = lag, ymin = lo, ymax = hi), fill = "grey75", alpha = 0.7) +
+  geom_line(data = s44.dd, aes(lag, value, colour = curve), linewidth = 0.5) +
+  geom_segment(data = s44.plab, aes(x = x0, xend = x0 + 0.7, y = y, yend = y, colour = curve),
+               linewidth = 0.6, show.legend = FALSE) +
+  geom_text(data = s44.plab, aes(x = x0 + 0.9, y = y, label = lab), hjust = 0, size = 5.5 / .pt) +
+  scale_colour_manual(values = s44.ctr.cols, name = NULL) +
+  theme(strip.text = element_blank(), strip.background = element_blank()) +
+  labs(x = NULL, y = "Difference in correlation", tag = "(b)")
+p.s44 <- (p.s44.top / p.s44.bot) + plot_layout(guides = "collect") &
+  theme(legend.position = "bottom", legend.box = "vertical", legend.spacing.y = unit(0, "mm"),
+        legend.margin = margin(0, 0, 0, 0), plot.tag = element_text(size = 9, face = "bold"))
+ggsave("./Figures/H2_test1_lag_acf_regions.png", plot = p.s44,
+       width = grl.width.full, height = 5.2, dpi = 300, bg = "white")
+message("Saved: Figures/H2_test1_lag_acf_regions.png")
+
+# --- Figures 2-3: maps (Deser et al. 2003, Fig. 15), base variant -----------------------
+s44_grid <- function(d) d %>% select(lon, lat, beta = value, any_of("qval")) %>%
+  complete(lon = seq(160.5, 249.5, 1), lat = seq(20.5, 65.5, 1))
+s44_text <- function(txt, rot = 0, size = 8)
+  wrap_elements(full = grid::textGrob(txt, rot = rot, gp = grid::gpar(fontsize = size)))
+s44_map <- function(d, lim, name, tag, pad = c(0.13, 0.03, 0.10, 0.02))
+  ps_regression_map(s44_grid(d), fill.name = name, col.lim = lim, cell.half = 0.5,
+                    label.size = 5 / .pt, grat.size = 5.5 / .pt, pad = pad) +
+  labs(tag = tag) + theme(plot.tag = element_text(size = 8, face = "bold"),
+                          legend.title = element_text(size = 7), legend.text = element_text(size = 6))
+s44.asp <- local({
+  p <- s44_map(filter(s44.box.res, variant == "base", contrast == "late.min", stat == "S"), 1, "", NULL)
+  diff(p$coordinates$limits$x) / diff(p$coordinates$limits$y)
+})
+s44.stat.lab <- c(S = "Summer level (Jul-Sep)", W = "Winter level (Dec-Mar, next winter)")
+
+# Differences: rows = contrasts with 2011-2025, columns = S and W; q <= 0.05 contour
+s44.dm <- filter(s44.box.res, variant == "base", stat %in% c("S", "W"), contrast != "e1980s.min")
+s44.dlim <- unname(quantile(abs(s44.dm$value), 0.98))
+s44_drow <- function(cn, tags)
+  (s44_text(sub(" minus ", "\nminus\n", s44.ctr.lab[[cn]]), rot = 90) |
+     s44_map(filter(s44.dm, contrast == cn, stat == "S"), s44.dlim, "Difference in correlation", tags[1]) |
+     s44_map(filter(s44.dm, contrast == cn, stat == "W"), s44.dlim, "Difference in correlation", tags[2])) +
+  plot_layout(widths = c(0.12, 1, 1), guides = "collect") &
+  theme(legend.position = "bottom", legend.margin = margin(0, 0, 0, 0), legend.box.spacing = unit(1, "mm"))
+s44.map.h <- (grl.width.full - 0.4) / (2 + 0.12) / s44.asp
+s44.hdr2 <- (plot_spacer() | s44_text(s44.stat.lab[["S"]]) | s44_text(s44.stat.lab[["W"]])) +
+  plot_layout(widths = c(0.12, 1, 1))
+p.s44.map <- wrap_elements(full = s44.hdr2) /
+  wrap_elements(full = s44_drow("late.min", c("(a)", "(b)"))) /
+  wrap_elements(full = s44_drow("late.1980s", c("(c)", "(d)"))) +
+  plot_layout(heights = c(0.2, rep(s44.map.h + 0.6, 2)))
+ggsave("./Figures/H2_test1_lag_acf_maps.png", plot = p.s44.map,
+       width = grl.width.full, height = 0.2 + 2 * (s44.map.h + 0.6), dpi = 400, bg = "white")
+message("Saved: Figures/H2_test1_lag_acf_maps.png")
+
+# Era levels: rows = S and W, columns = eras
+s44.lm <- filter(s44.box.lev, variant == "base", stat %in% c("S", "W"))
+s44.llim <- min(1, unname(quantile(abs(s44.lm$value), 0.98)))
+s44_lrow <- function(st, tags)
+  (s44_text(sub(" \\(", "\n(", s44.stat.lab[[st]]), rot = 90, size = 7) |
+     s44_map(filter(s44.lm, stat == st, contrast == s44.era.lab[["e1980s"]]), s44.llim,
+             "Correlation with March SST", tags[1], pad = c(0.17, 0.03, 0.10, 0.02)) |
+     s44_map(filter(s44.lm, stat == st, contrast == s44.era.lab[["min2000s"]]), s44.llim,
+             "Correlation with March SST", tags[2], pad = c(0.17, 0.03, 0.10, 0.02)) |
+     s44_map(filter(s44.lm, stat == st, contrast == s44.era.lab[["late"]]), s44.llim,
+             "Correlation with March SST", tags[3], pad = c(0.17, 0.03, 0.10, 0.02))) +
+  plot_layout(widths = c(0.14, 1, 1, 1), guides = "collect") &
+  theme(legend.position = "bottom", legend.margin = margin(0, 0, 0, 0), legend.box.spacing = unit(1, "mm"))
+s44.map3.h <- (grl.width.full - 0.4) / (3 + 0.14) / s44.asp
+s44.hdr3 <- (plot_spacer() | s44_text(s44.era.lab[["e1980s"]]) | s44_text(s44.era.lab[["min2000s"]]) |
+               s44_text(s44.era.lab[["late"]])) + plot_layout(widths = c(0.14, 1, 1, 1))
+p.s44.lev <- wrap_elements(full = s44.hdr3) /
+  wrap_elements(full = s44_lrow("S", c("(a)", "(b)", "(c)"))) /
+  wrap_elements(full = s44_lrow("W", c("(d)", "(e)", "(f)"))) +
+  plot_layout(heights = c(0.2, rep(s44.map3.h + 0.55, 2)))
+ggsave("./Figures/H2_test1_lag_acf_era_maps.png", plot = p.s44.lev,
+       width = grl.width.full, height = 0.2 + 2 * (s44.map3.h + 0.55), dpi = 400, bg = "white")
+message("Saved: Figures/H2_test1_lag_acf_era_maps.png")

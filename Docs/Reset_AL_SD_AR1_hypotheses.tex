@@ -1,0 +1,1533 @@
+\documentclass[11pt]{article}
+
+\usepackage{fontspec}
+\usepackage[margin=1in]{geometry}
+\usepackage{xcolor}
+\usepackage{titlesec}
+\usepackage{parskip}
+\usepackage{enumitem}
+\usepackage{amsmath}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{booktabs}
+\usepackage[hidelinks]{hyperref}
+\usepackage{textcomp}
+\usepackage{graphicx}
+\makeatletter
+\newcommand{\Needspace}[1]{\par\penalty-100\begingroup\setlength{\dimen@}{#1}%
+  \dimen@ii\pagegoal\advance\dimen@ii-\pagetotal
+  \ifdim\dimen@>\dimen@ii\break\fi\endgroup}
+\makeatother
+\newcommand{\lbl}[1]{\Needspace{5\baselineskip}\textbf{#1}}
+
+\setlength{\parskip}{0.6em}
+\setlist{itemsep=0.25em, topsep=0.2em, parsep=0pt}
+
+\definecolor{accent}{HTML}{1F4E79}
+\titleformat{\section}{\Large\bfseries\color{accent}}{}{0em}{}
+\titlespacing*{\section}{0pt}{1.1em}{0.3em}
+\titleformat{\subsection}{\normalsize\bfseries\color{accent}}{}{0em}{}
+\titlespacing*{\subsection}{0pt}{0.7em}{0.1em}
+
+\newcommand{\rhoF}{$\rho_F$}
+\newcommand{\Heff}{$H_{\mathrm{eff}}$}
+
+\begin{document}
+
+\begin{center}
+  {\LARGE\bfseries\color{accent} Why Might Aleutian Low Variability Redden\\[2pt]
+   Gulf of Alaska and Eastern Bering Sea SST?}\\[6pt]
+  {\large Three candidate mechanisms and a plan to test them}\\[4pt]
+  {\itshape Working note, 2 December 2026; updated 5 December 2026. Response to ``Reset -- AL SD
+   link to SST AR(1)'' in \texttt{Docs/prompt\_file.md}. The hypotheses and the literature search
+   used no new analyses; the two H1 test sections report \texttt{analysis.R} Sections 42A, 42B
+   and 42D, the H2 step-0 section reports Section 43, and the H2 test-1 section reports
+   Section 44.}
+\end{center}
+
+\vspace{0.2em}
+\hrule
+\vspace{0.6em}
+
+\textbf{Sources.} The hypotheses draw on the four papers in \texttt{Docs/}: Deser et al.\ (2003, 2004,
+2010) and Newman et al.\ (2016). The Newman paper in the folder is the 2016 \emph{J.\ Climate} review
+``The Pacific Decadal Oscillation, Revisited'', not a 2023 paper as the prompt says. A follow-up
+search of recent literature on H1 is in the section ``H1 broader literature search''. Results of two
+tests of H1 are in ``H1 test: forced trends and within-window detrending'' and ``H1 test: a
+Pacific LIM with SST and sea surface height''. The H2 sections also draw on Klavans et al.\ (2025)
+and von Salzen et al.\ (2025), both read in full, and a first check of H2's cloud test is in ``H2
+test, step 0''. The seasonal lag-autocorrelation test of H2 is in ``H2 test 1: seasonal
+lag-autocorrelation curves''. Full citations are at the end.
+
+\section{Why a link needs explaining at all}
+
+All four papers build on the same stochastic model: winter
+$\mathrm{SST}(n) = r\,\mathrm{SST}(n-1) + F(n)$.
+\begin{itemize}
+  \item $r$ is the ocean's memory from one winter to the next.
+  \item $F$ is the atmospheric forcing. If it has its own winter-to-winter autocorrelation \rhoF,
+        then
+        \[
+          \text{SST AR(1)} \approx \frac{r + \rho_F}{1 + r\,\rho_F}.
+        \]
+\end{itemize}
+
+Making white-noise forcing more variable (higher AL SD) raises SST variance but not its AR(1). So a
+real AL SD $\rightarrow$ AR(1) link needs one of two things:
+\begin{itemize}
+  \item forcing that gets more persistent when it gets more variable, which raises \rhoF; or
+  \item ocean memory that depends on the forcing, which raises $r$.
+\end{itemize}
+
+Deser et al.\ (2003) give $r \approx \exp(-\lambda \cdot 1\,\mathrm{yr} / \rho C_p H_{\mathrm{eff}})$,
+where $\lambda$ is the rate at which surface heat fluxes damp an SST anomaly and \Heff{} is the depth
+of the deep winter mixed layer. Memory can cross the summer either beneath the summer mixed layer
+(reemergence) or at the surface. Each hypothesis below changes a different term.
+
+\section{H1: More persistent forcing from the tropics (most plausible)}
+
+\subsection{Physics}
+Tropical Indo-Pacific rainfall drives part of the Aleutian Low through the atmospheric bridge. That
+tropical forcing persists from year to year (multi-year La Niñas, long El Niños, decadal tropical
+variability). The AL's own weather noise doesn't. When more of the AL's variability comes from the
+tropics, AL SD and \rhoF{} rise together. The North Pacific then integrates a persistent forcing,
+which Newman et al.\ (2016) call ``reddened ENSO''. Under H1, AL SD is a symptom of the tropical
+share, not the cause.
+
+\Needspace{6\baselineskip}
+\subsection{Support in the papers}
+\begin{itemize}
+  \Needspace{4\baselineskip}
+  \item \textbf{Newman et al.\ (2016):}
+    \begin{itemize}
+      \item The PDO is well described as $\mathrm{PDO}(n) = r\,\mathrm{PDO}(n-1) + a\,\mathrm{ENSO}(n) + \text{noise}$.
+      \item Tropical decadal variability drives about \textonequarter--\textonehalf{} of PDO variability in model experiments.
+      \item Because the PDO is a sum of processes, its behaviour shifts as their mix shifts.
+      \item Coupled models' PDOs are ``more independent of the tropics than is observed'' and too
+            persistent locally.
+    \end{itemize}
+  \Needspace{4\baselineskip}
+  \item \textbf{Deser et al.\ (2004):}
+    \begin{itemize}
+      \item About half of the North Pacific Index variance at periods longer than $\sim$3 years is
+            coherent with a tropical Indo-Pacific index.
+      \item Each 20th-century regime shift had a different tropical signature, which is a built-in
+            source of nonstationarity.
+    \end{itemize}
+  \Needspace{4\baselineskip}
+  \item \textbf{Deser et al.\ (2010):}
+    \begin{itemize}
+      \item In winter, El Niño deepens the low over the Gulf of Alaska. Southerly winds then warm the
+            North American coast and northwesterlies cool the central North Pacific: the same areas
+            that light up on the AR(1) trend map.
+      \item External forcing can change how persistent teleconnection patterns are.
+    \end{itemize}
+  \Needspace{4\baselineskip}
+  \item \textbf{Deser et al.\ (2003):}
+    \begin{itemize}
+      \item They assumed white forcing (winter-to-winter forcing autocorrelation 0.1--0.2) and
+            explicitly left open whether that memory matters.
+      \item Their theory underpredicts persistence in the GOA, the southeastern Bering Sea and off
+            Baja, which are the regions now reddening.
+    \end{itemize}
+\end{itemize}
+
+\Needspace{8\baselineskip}
+\subsection{Our evidence}
+\textbf{For:}
+\begin{itemize}
+  \item The rise in AR(1) is laid out on the bridge's footprint (west coast, GOA/EBS, and the central
+        North Pacific near 35\textdegree N, 175\textdegree W). It falls in the Kuroshio--Oyashio
+        band, where the bridge is weak.
+  \item Every free-running coupled model fails to reproduce the observed swings: CESM2 FCM and MDM,
+        the CESM1 controls, and all 20 CMIP6 models. That is the failure you'd expect if models
+        under-represent the tropical forcing.
+  \item The GOA/EBS reddening isn't shared with other boreal seas, so it isn't a generic warming
+        effect.
+\end{itemize}
+\lbl{Against:}
+\begin{itemize}
+  \item The AL box index is nearly white (lag-1 0.07), and its rolling AR(1) doesn't track AL SD
+        ($r = -0.16$). If H1 is right, the memory must sit in parts of the forcing the box misses:
+        the bridge's low, which centres over the GOA east of the box, and the air-temperature,
+        humidity and cloud anomalies that come with it.
+  \item The EBS tracks AL SD more closely than the GOA ($r$ 0.73 vs 0.52), even though the GOA is
+        closer to the bridge's centre.
+\end{itemize}
+
+\subsection{Nonstationarity}
+ENSO behaviour has changed (more central-Pacific events, multi-year La Niñas since 1998), the
+tropical Indian Ocean has warmed, and the bridge's low can shift position between eras (Deser et
+al.\ 2004).
+
+\subsection{Tests}
+\begin{enumerate}
+  \item \textbf{ENSO-extended AR(1).} Fit Newman's model in rolling windows using the ONI (in hand)
+        and a tropical Indo-Pacific index built from our ERA5 global SST. Then remove the
+        ENSO-forced part and recompute the rolling AR(1), both region-wide and cell by cell. H1
+        predicts the 2010s--2020s rise largely disappears.
+  \item \textbf{Forcing memory.} Compute the winter-to-winter autocorrelation of the surface forcing
+        (turbulent flux plus Ekman advection, as in Deser et al.\ 2003, Fig.~7) in rolling windows.
+        H1 predicts it rises with AL SD; H2 and H3 predict no change.
+  \item \textbf{ENSO share of the AL.} In rolling windows, measure how much of the winter SLP variance
+        follows the ONI, and whether that share tracks AL SD.
+  \item \textbf{Models that include the bridge.} Use the CESM Pacific pacemaker ensembles, which hold
+        tropical Pacific SST to observations (availability on NCAR GDEX still to check). Under H1
+        their members should reproduce the observed GOA/EBS AR(1) rise.
+\end{enumerate}
+
+\section{H1 broader literature search}
+
+\textbf{Question.} Does recent literature support or refute the idea that more persistent tropical
+forcing lines up with the 2010s--2020s peak in GOA/EBS SST reddening?
+
+\textbf{How the search was done.} Web search and Crossref metadata on 2 December 2026, focusing on
+2015--2026 papers about (i) tropical control of the persistence of northeast Pacific SST anomalies,
+(ii) recent changes in tropical forcing and in tropics--North Pacific coupling, and (iii) competing
+explanations. Findings are summarized from abstracts, publisher metadata and agency summaries; the
+full texts were not read. The Xu et al.\ (2026) summary comes from NOAA PSL's release about the
+paper.
+
+\subsection{Tropical forcing sets the persistence of northeast Pacific anomalies (supports the mechanism)}
+\begin{itemize}
+  \item \textbf{Zhao et al.\ (2021).} A linear inverse model (LIM) fitted to observations was used to
+        strip out tropical dynamics. Tropical influence accounts for almost half of seasonal variance
+        and almost three-quarters of decadal variance along the North American coast and in the
+        Subtropical Front region northwest of Hawaii. The Kuroshio--Oyashio Extension (KOE) is much
+        less affected on all timescales. Without the tropics, the leading North Pacific pattern would
+        be KOE-like, not the PDO. CMIP6 North Pacific variability is relatively insensitive to the
+        tropics.
+  \item \textbf{Xu et al.\ (2021).} Northeast Pacific marine heatwaves (MHWs) form a continuum
+        (1950--2019) reproduced by a Pacific LIM. The tropics act mainly by lengthening heatwaves;
+        intensity comes from the initial extratropical anomaly.
+  \item \textbf{Xu et al.\ (2026).} A seasonally varying LIM built from 64 years of SST and sea
+        surface height finds that heatwaves starting in winter last longest, because ENSO forcing and
+        reemergence combine; summer-onset events can be more intense but end quickly. Different ENSO
+        ``flavours'' favour different regions: a central-Pacific (CP) El Niño can help trigger a Gulf
+        of Alaska heatwave, while an eastern-Pacific La Niña can contribute to one in the central
+        North Pacific.
+  \item \textbf{Di Lorenzo and Mantua (2016).} The multi-year persistence of the 2014--15 heatwave came
+        from atmospheric teleconnections running from the extratropics to the tropics in winter
+        2013/14 and back in 2014/15. The ocean pattern evolved from NPGO-like (2014) to PDO-like
+        (2015).
+  \item \textbf{Capotondi et al.\ (2022).} The optimal precursor of northeast Pacific heatwaves
+        (6--12 months ahead) spans the North and tropical Pacific. Its North Pacific Oscillation-like
+        SLP dipole evolves into a deepened Aleutian Low as a CP El Niño develops, and that El Niño
+        lengthens the heatwave.
+  \item \textbf{Long et al.\ (2025).} The 2013--15 and 2019--20 heatwaves were driven mainly by ocean
+        dynamics, not surface heat fluxes: warm subtropical water was displaced northward by
+        wind-driven circulation changes and Sverdrup adjustment. The driver is linked to the
+        Tropical/Northern Hemisphere (TNH) teleconnection pattern. The interannual timescale of the
+        ocean response, together with the TNH, explains the multi-season persistence.
+  \item \textbf{Larson et al.\ (2022)} (nuance). In coupled-model experiments, Aleutian Low variability
+        driven by ENSO and variability with other causes leave different SST footprints. The ENSO
+        teleconnection alters turbulent heat fluxes and damps the subtropical SST anomalies that
+        non-ENSO Aleutian Low variability would otherwise produce.
+\end{itemize}
+
+\subsection{Tropical forcing and its coupling to the North Pacific have changed (supports the timing)}
+\begin{itemize}
+  \item \textbf{Joh and Di Lorenzo (2017).} Warm winter NPGO anomalies feed the following winter's
+        PDO through extratropical and tropical teleconnections. In 20-year sliding windows, this
+        NPGO$\rightarrow$PDO coupling strengthened over 1950--2017, producing more frequent multi-year
+        warm events. CESM-LENS projects further strengthening under anthropogenic forcing, but the
+        mechanism is unresolved.
+  \item \textbf{Liguori and Di Lorenzo (2018).} The variance of El Niño-like decadal variability rose
+        by about 30\% over 1920--2015, with stronger coupling among the major Pacific modes. In
+        CESM-LENS, a forced increase in Pacific decadal variance emerges by about 2020 through a more
+        energetic Pacific Meridional Mode (an ENSO precursor), attributed to stronger thermodynamic
+        coupling.
+  \item \textbf{Wang et al.\ (2023).} Half of the 20 La Niñas over 1921--2022 lasted more than one
+        year, and multi-year events show an accelerating trend. Their fast onset is rooted in western
+        Pacific warming. Three recent multi-year events (2007--08, 2010--11, 2020--22) did not follow a
+        strong El Niño, pointing to a second route to persistent La Niña.
+  \item \textbf{Geng et al.\ (2023).} CMIP6 models project more frequent consecutive La Niña events
+        under greenhouse warming: about 19\% more under low emissions and 33\% more under high
+        emissions.
+  \item \textbf{Cai et al.\ (2023).} ENSO SST variability increased after 1960. About 77\% of models
+        simulate a post-1960 increase, and observed post-1960 variability sits in the top 2.5\%
+        (eastern Pacific) and 10\% (central Pacific) of pre-industrial control runs.
+  \item \textbf{Chen et al.\ (2025)} (Bering Sea). The ENSO--Bering Sea winter ice relationship
+        flipped in the mid-1990s: positive when eastern-Pacific ENSO dominated, negative afterwards as
+        CP events became more frequent. A CP El Niño paired with a positive North Pacific Meridional
+        Mode redirects Rossby wave trains and strengthens Bering Sea southerlies, reducing ice.
+        Stronger CP ENSO--meridional-mode coupling raises the teleconnection's influence on ice by
+        38.9\% relative to the meridional mode alone.
+  \item \textbf{Zhao et al.\ (2023); Wills et al.\ (2022)} (why models miss it). Most CMIP6 models
+        cannot reproduce the observed spatial structure and mechanisms of tropical Pacific decadal
+        variability, and more than half miss the role of extratropics--tropics coupling. Separately,
+        observed 1979--2020 SST and SLP trend patterns, led by warming of the Indo-Pacific warm pool
+        relative to the tropical mean, are very unlikely (<5\%) under model internal variability.
+\end{itemize}
+
+\subsection{Evidence that complicates or argues against H1}
+\begin{itemize}
+  \item \textbf{Klavans et al.\ (2025).} The main multidecadal PDO swings of the twentieth century,
+        including the ongoing decades-long negative trend, were largely driven by aerosol and
+        greenhouse-gas emissions rather than internal variability. Models underestimate the amplitude
+        of this forced variability, which is why it went undetected. According to coverage of the
+        paper, aerosols dominated from 1950 to 1980 and greenhouse gases since the 1980s.
+  \item \textbf{Xu et al.\ (2022).} In observations and CMIP6 historical runs analysed with a LIM,
+        most of the increase in heatwaves comes from regional mean trends, not from changes in
+        internal SST variability. Trends can look like changes in variability.
+  \item \textbf{Xing et al.\ (2025).} In single-forcing large ensembles, anthropogenic forcing mainly
+        changes the mean SST pattern, which projects onto the PDO and NPGO. Once the ensemble mean is
+        removed there is no forced change in Pacific decadal variability, but individual members
+        show apparent changes unless the mean-state trend is removed correctly.
+  \item \textbf{Litzow et al.\ (2020).} After the 1988/89 shift (abrupt northeast Pacific warming and
+        a weaker Aleutian Low), the PDO and NPGO correlate differently with the underlying climate
+        patterns, so the same index value reflects different basin-scale states over time.
+  \item \textbf{Boulton and Lenton (2015).} PDO and North Pacific SST autocorrelation increased over
+        the twentieth century. They attribute this at least partly to deepening of the mixed layer,
+        not to tropical forcing, and expect warming-driven shoaling to reverse it. They also note that
+        short stationary red-noise records can show a wide range of AR(1) trends.
+  \item \textbf{Amaya et al.\ (2020)} (mixed). The summer 2019 heatwave came mainly from a prolonged
+        weakening of the North Pacific High, reinforced by a positive low-cloud feedback. Remote
+        forcing from central equatorial and subtropical North Pacific SST contributed. This supports
+        H2 and shows H1 and H2 working together.
+  \item \textbf{Dow et al.\ (2024)} (mixed). A sustained Aleutian Low intensification imposed in a
+        coupled model produces a PDO-like North Pacific SST pattern on its own. Its tropical response
+        is about three times weaker, so external forcing of the Aleutian Low is unlikely to explain
+        the observed tropical trends. A PDO-like signal does not require tropical forcing, but the
+        dominant coupling still runs from the tropics northward.
+\end{itemize}
+
+\subsection{What this means for H1}
+\begin{itemize}
+  \item \textbf{The mechanism is well supported.} The property the tropics control most is
+        persistence (duration), not intensity (Xu et al.\ 2021, 2026; Di Lorenzo and Mantua 2016),
+        which is exactly what AR(1) measures. Zhao et al.\ (2021) show that tropical influence is
+        largest along the North American coast and in the Subtropical Front northwest of Hawaii, and
+        weakest in the KOE. That matches our AR(1) trend map: rises along the west coast and in the
+        central North Pacific, decline in the KOE band.
+  \item \textbf{The timing is supported indirectly.} Several lines show tropics--North Pacific
+        coupling strengthening since the 1990s: NPGO$\rightarrow$PDO coupling, Pacific Meridional
+        Mode--ENSO coupling, more CP ENSO and multi-year La Niña, and larger ENSO variance. The
+        mid-1990s flip in the ENSO--Bering ice link (Chen et al.\ 2025) comes shortly before the EBS
+        break near 2000. No paper directly measures the winter-to-winter persistence of tropically
+        forced Aleutian Low variability in the 2010s--2020s; H1 tests 2 and 3 would fill that gap.
+  \item \textbf{The main challenge is forced change.} Klavans et al.\ (2025), Xu et al.\ (2022) and
+        Xing et al.\ (2025) all show how externally forced decadal changes can look like increased
+        persistence. Our rolling AR(1) removes one linear trend over the whole record and only the
+        window mean within each 15-winter window, so a forced decadal swing inside a window would
+        raise AR(1). If so, the ``persistent forcing'' would be external rather than tropical internal
+        variability. \emph{Tested: forced trends do not explain the peak (see ``H1 test: forced
+        trends and within-window detrending'').}
+  \item \textbf{Ocean dynamics deserve another look.} Long et al.\ (2025) put the persistence of the
+        2013--15 and 2019--20 heatwaves in wind-driven gyre adjustment linked to the TNH pattern. That
+        is compatible with H1 (a tropically linked circulation forcing an ocean response), but it
+        weakens our earlier reason for ranking ocean dynamics below the top three, at least offshore
+        in the GOA. It does not apply to the EBS shelf.
+  \item \textbf{Total AL SD may be the wrong predictor for H1.} Larson et al.\ (2022) show that ENSO-driven
+        and non-ENSO Aleutian Low variability affect SST differently. This supports splitting AL
+        variance into ENSO-congruent and residual parts (H1 test 3).
+\end{itemize}
+
+\textbf{New tests suggested by the literature:}
+\begin{enumerate}
+  \item \textbf{Forced-trend check.} Recompute the rolling AR(1) with each 15-winter window detrended,
+        and separately after removing a forced SST estimate (e.g., a large-ensemble mean) from the
+        GOA/EBS series. Process AR(1) surrogates the same way, because within-window detrending also
+        biases AR(1) low. If the 2010s--2020s peak survives, internal mechanisms (tropical H1, H2, H3)
+        remain in play. \emph{Done: see ``H1 test: forced trends and within-window
+        detrending''.}
+  \item \textbf{LIM version of H1 test 1.} Following Zhao et al.\ (2021), fit a Pacific LIM to our
+        SST (and sea surface height, if available), remove its tropical coupling, and recompute the
+        rolling AR(1) of the GOA and EBS series. This is a cleaner way to take out the tropical
+        contribution than regressing on the ONI. \emph{Done with SST and sea surface height: see
+        ``H1 test: a Pacific LIM with SST and sea surface height''.}
+  \item \textbf{ENSO flavour.} Repeat H1 tests 1 and 3 with central-Pacific and eastern-Pacific ENSO
+        indices, since CP events appear most relevant to GOA heatwaves (Xu et al.\ 2026) and to
+        Bering Sea ice since the mid-1990s (Chen et al.\ 2025).
+\end{enumerate}
+
+\section{H1 test: forced trends and within-window detrending}
+
+\textbf{Question.} Is the 2010s--2020s AR(1) peak a forced trend that the AR(1) calculation reads
+as persistence (Klavans et al.\ 2025; Xing et al.\ 2025; Xu et al.\ 2022)? Our rolling AR(1)
+removes one straight line over the whole record and only the window mean inside each 15-winter
+window, so a forced swing inside a window would raise AR(1). This is the forced-trend check
+suggested above, run in \texttt{analysis.R} Sections 42A (region series) and 42B (maps).
+
+\textbf{Short answer.} No. The peak and the rise from the 2000s minimum survive every variant, in
+both regions, in the maps, and in observations and MOM6 alike. Forced change does not explain the
+reddening, so internal mechanisms (tropical H1, H2, H3) remain in play. Detrending each window
+does, however, erase the GOA's mid-1980s AR(1) peak, and with it most of the GOA's correlation
+with AL SD.
+
+\subsection{Methods}
+\begin{itemize}
+  \item \textbf{Four ways to compute winter SST AR(1).}
+    \begin{itemize}
+      \item \emph{Base:} one linear detrend over the full record and the window mean removed, as
+            in Figs.~2 and 4.
+      \item \emph{Each window detrended:} every 15-winter window detrended on its own straight
+            line.
+      \item \emph{Forced estimate removed:} a forced SST estimate subtracted, with no other
+            detrending. The estimate is the unweighted mean of 20 CMIP6 historical + SSP2-4.5 runs,
+            one member per model (Section 23).
+      \item \emph{Forced estimate $\times\,\beta$ removed:} as above, but scaled by $\beta$, the
+            OLS slope of the observed winter series on the estimate over 1951--2026, in case
+            models get the size of the forced signal wrong (Klavans et al.\ 2025). $\beta$ is 0.49
+            for the GOA and 0.69 for the EBS.
+    \end{itemize}
+  \item \textbf{Bias.} Detrending each window lowers 15-winter AR(1) even for stationary series.
+        For a true AR(1) of 0, 0.3 and 0.6, the expected estimate is $-0.07$, 0.16 and 0.37 with
+        the window mean removed, but $-0.13$, 0.06 and 0.24 with each window detrended. A
+        uniform drop of about 0.1 is therefore expected and is not a change in pattern.
+  \item \textbf{Region series (42A).} Fig.~2's ERA5 polygon means, November--March, winters
+        1951--2026 (windows ending 1965--2026). For each variant: the correlation with base; the
+        correlation with AL SD, with $p$ from 9999 permutations of the winter AL series (as in
+        Fig.~4); and the trend over windows ending 2008--2025, with a Monte Carlo $p$ from 9999
+        stationary AR(1) surrogates processed the same way as the variant.
+  \item \textbf{Maps (42B).} Section 33's per-cell trend of rolling AR(1) over windows ending
+        2008--2025, for observations (ERA5, 0.25\textdegree) and the MOM6 NEP hindcast, winters
+        1994--2025. Monte Carlo $p$ from 4999 stationary AR(1) surrogates per cell, then
+        Benjamini--Hochberg FDR over each map. The forced estimate comes from the CMIP6 mean on a
+        1\textdegree{} grid, and $\beta$ is fitted per 1\textdegree{} box from ERA5 winter SST over
+        1951--2026 (median 0.49, interquartile range 0.29--0.68). MOM6 uses the same $\beta$ map,
+        since the hindcast is forced by ERA5.
+\end{itemize}
+
+\begin{figure}[!t]
+  \centering
+  \includegraphics[width=0.78\linewidth]{../Figures/AR1_detrending_variants_GOA_EBS.png}\par\vspace{3pt}
+{\small \textbf{Figure: forced-trend check, region series.} Rolling 15-winter AR(1) of winter SST
+four ways: as in Figs.~2 and 4 (black), each window detrended (green dashed), CMIP6 forced estimate
+removed (pink dashed) and forced estimate $\times\,\beta$ removed (orange dot-dash).\par}
+\end{figure}
+
+\subsection{Results}
+
+\Needspace{14\baselineskip}
+\lbl{1. Region series (Section 42A).}
+\begin{center}
+\footnotesize
+\renewcommand{\arraystretch}{1.15}
+\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}X cccccc}
+\toprule
+\textbf{Variant} & \textbf{\shortstack{$r$ with\\base}} & \textbf{\shortstack{Mean\\AR(1)}} &
+  \textbf{\shortstack{2000s\\minimum}} & \textbf{\shortstack{Rise to\\2026}} &
+  \textbf{\shortstack{$r$ with\\AL SD ($p$)}} & \textbf{\shortstack{Trend per\\decade ($p$)}} \\
+\midrule
+\multicolumn{7}{l}{\textbf{Gulf of Alaska}} \\
+Base                         & 1.00 & 0.14    & $-0.40$ & 0.83 & 0.52 (0.16) & 0.43 (0.050) \\
+Each window detrended        & 0.65 & $-0.05$ & $-0.41$ & 0.85 & 0.19 (0.64) & 0.40 (0.073) \\
+Forced estimate removed      & 0.93 & 0.16    & $-0.46$ & 0.94 & 0.57 (0.10) & 0.40 (0.072) \\
+Forced $\times\,\beta$ removed & 0.98 & 0.13  & $-0.46$ & 0.91 & 0.57 (0.11) & 0.45 (0.045) \\
+\midrule
+\multicolumn{7}{l}{\textbf{Eastern Bering Sea}} \\
+Base                         & 1.00 & 0.20    & $-0.62$ & 1.18 & 0.73 (0.027) & 0.67 (0.002) \\
+Each window detrended        & 0.92 & 0.05    & $-0.63$ & 1.20 & 0.65 (0.054) & 0.64 (0.005) \\
+Forced estimate removed      & 0.95 & 0.28    & $-0.52$ & 1.21 & 0.71 (0.034) & 0.77 (0.0005) \\
+Forced $\times\,\beta$ removed & 0.97 & 0.25  & $-0.55$ & 1.21 & 0.72 (0.030) & 0.77 (0.0005) \\
+\bottomrule
+\end{tabularx}
+\end{center}
+``Rise to 2026'' is AR(1) in the window ending 2026 minus the 2000s minimum. The trend is over
+windows ending 2008--2025.
+\begin{itemize}
+  \item The 2000s minimum, the rise to 2026 and the recent peak are nearly identical in all four
+        variants (figure above). The rise is 0.83--0.94 in the GOA and 1.18--1.21 in the EBS.
+  \item The EBS trend over windows ending 2008--2025 is significant in every variant
+        ($p \le 0.005$). The GOA trend stays borderline throughout ($p$ 0.045--0.073), as it was
+        before.
+  \item Removing the forced estimate makes the EBS result slightly stronger (trend 0.67
+        $\rightarrow$ 0.77 per decade), not weaker.
+  \item Detrending each window erases the GOA's mid-1980s peak. Those windows contain the
+        1976/77 step, which a single straight line over the window absorbs. This is also why the
+        GOA correlation with AL SD falls from 0.52 to 0.19: the GOA link in Fig.~4 leans on the
+        mid-1980s windows. The EBS link survives every variant ($r$ 0.65--0.73, $p$ 0.03--0.05).
+\end{itemize}
+
+\Needspace{14\baselineskip}
+\lbl{2. Maps of the 2008--2025 trend (Section 42B).}
+\begin{center}
+\footnotesize
+\renewcommand{\arraystretch}{1.15}
+\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}X ccccc}
+\toprule
+\textbf{Variant} & \textbf{\shortstack{FDR\\cells}} & \textbf{\shortstack{Share\\positive}} &
+  \textbf{\shortstack{GOA mean\\trend}} & \textbf{\shortstack{EBS mean\\trend}} &
+  \textbf{\shortstack{Pattern $r$\\with base}} \\
+\midrule
+\multicolumn{6}{l}{\textbf{Observations (51,694 cells)}} \\
+Base                           & 455   & 66\% & 0.30 & 0.46 & -- \\
+Each window detrended          & 249   & 62\% & 0.28 & 0.46 & 0.95 \\
+Forced estimate removed        & 862   & 63\% & 0.30 & 0.59 & 0.93 \\
+Forced $\times\,\beta$ removed & 888   & 67\% & 0.34 & 0.59 & 0.95 \\
+\midrule
+\multicolumn{6}{l}{\textbf{MOM6 (71,908 cells)}} \\
+Base                           & 0     & 70\% & 0.28 & 0.43 & -- \\
+Each window detrended          & 0     & 66\% & 0.26 & 0.40 & 0.96 \\
+Forced estimate removed        & 1,918 & 69\% & 0.28 & 0.57 & 0.94 \\
+Forced $\times\,\beta$ removed & 2,075 & 74\% & 0.32 & 0.57 & 0.96 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+Trends are in AR(1) per decade. FDR cells have $q \le 0.05$.
+\begin{itemize}
+  \item Every variant keeps the same map: pattern correlation with base 0.93--0.96, and 62--74\%
+        of cells positive. Observations and MOM6 agree in every variant (pattern $r$ 0.88--0.90).
+  \item Removing the forced estimate roughly doubles the observed FDR cells (455 $\rightarrow$
+        862--888) and gives MOM6 its first significant cells (1,918--2,075), mostly on the inner EBS
+        shelf.
+  \item Detrending each window shrinks the significant area (455 $\rightarrow$ 249), as expected
+        when each window loses a degree of freedom to its own trend line, but leaves the pattern
+        unchanged.
+\end{itemize}
+
+\begin{figure}[p]
+  \centering
+  \includegraphics[width=\linewidth]{../Figures/Obs_vs_MOM6_AR1_trends_detrending_variants.png}\par\vspace{3pt}
+{\small \textbf{Figure: forced-trend check, maps.} Trend in 15-winter SST AR(1) per decade over
+windows ending 2008--2025, observations (left) and MOM6 (right), computed four ways (rows). Green
+contours: FDR $q \le 0.05$.\par}
+\end{figure}
+
+\subsection{What this means}
+\begin{itemize}
+  \item \textbf{Forced change is not the explanation.} The main challenge to H1 from the literature
+        search fails here: removing a forced estimate, at the models' amplitude or scaled to the
+        observations, leaves the peak, the rise and the map intact, and strengthens the EBS
+        result.
+  \item \textbf{Step changes inside a window raise AR(1).} The GOA's mid-1980s peak is largely the
+        1976/77 shift. That is a reminder that rolling AR(1) mixes true persistence with regime
+        shifts, and it weakens the GOA half of the AL SD--AR(1) link. The 2010s--2020s peak does
+        not depend on this.
+  \item \textbf{Within-window detrending is a conservative check, not a better estimator.} It is
+        biased low by about 0.1 and removes real low-frequency variability along with any forced
+        trend.
+\end{itemize}
+
+\subsection{Caveats}
+\begin{itemize}
+  \item The mean of 20 single model runs still holds some internal variability, and the forced
+        amplitude is uncertain: $\beta$ well below 1 in both regions means the observations
+        project on only about half to two-thirds of the multi-model forced signal.
+  \item The forced estimate uses SSP2-4.5 after 2014.
+  \item With 18 overlapping windows (about two independent values), the maps have little power cell
+        by cell; the pattern statistics carry more weight than the FDR counts.
+\end{itemize}
+
+\Needspace{11\baselineskip}
+\subsection{Code and outputs}
+\begin{itemize}
+  \item \texttt{analysis.R} Sections 42A and 42B. 42B takes about 50 minutes uncached; its cache
+        is \texttt{Data/MOM6\_NEP/obs\_vs\_mom6\_AR1\_trend\_variants\_mc.rds}.
+  \item Figures:
+    \begin{itemize}
+      \item \texttt{Figures/AR1\_detrending\_variants\_GOA\_EBS.png}
+      \item \texttt{Figures/Obs\_vs\_MOM6\_AR1\_trends\_detrending\_variants.png}
+    \end{itemize}
+  \item Tables:
+    \begin{itemize}
+      \item \texttt{Output/AR1\_detrending\_variants\_GOA\_EBS\_stats.csv} (and \texttt{\_series.csv})
+      \item \texttt{Output/obs\_vs\_mom6\_AR1\_trend\_variants\_summary.csv}
+    \end{itemize}
+\end{itemize}
+
+\section{H1 test: a Pacific LIM with SST and sea surface height}
+
+\textbf{Question.} If the part of North Pacific SST driven by the tropics is removed, does the
+2010s--2020s rise in GOA and EBS winter SST AR(1) disappear, as H1 predicts? This is the LIM
+version of H1 test~1 suggested above, run in \texttt{analysis.R} Section 42D (an SST-only version
+is Section 42C).
+
+\textbf{Short answer.} No. With sea surface height (SSH) in the model, coupling to the tropics
+accounts for essentially all of the average winter-to-winter persistence in both regions. But most
+of the rise, its timing, the size of the swings and the correlation with AL SD remain once the
+tropical part is removed. In this model, tropical coupling sets the \emph{level} of persistence,
+not its \emph{changes}.
+
+\subsection{Why add SSH}
+An SST-only LIM (Section 42C) failed the tau test, the standard check that a LIM's dynamics don't
+depend on the lag used to fit it (Penland and Sardeshmukh 1995). Its slowest mode's e-folding time
+grew from about 30 months when fitted at a 3-month lag to about 90 months at 12 months, so it
+underestimated multi-year memory. SSH carries the subsurface memory that SST lacks: equatorial heat
+content that leads ENSO, and Rossby-wave and gyre adjustment in the North Pacific. Zhao et
+al.\ (2021) and Xu et al.\ (2026) used SST plus SSH for this reason.
+
+\begin{figure}[!t]
+  \centering
+  \includegraphics[width=\linewidth]{../Figures/LIM_SST_SSH_tropical_coupling_AR1.png}\par\vspace{3pt}
+{\small \textbf{Figure: LIM test of H1.} (a) Rolling 15-winter AR(1): observed (black), and with the tropically
+driven part removed using the SST-only LIM (pink), the SST + SSH LIM (blue) and the SST + SSH LIM
+calibrated (blue dashed); dotted lines are the two other SST + SSH truncations. (b) SD of the rolling
+AR(1) in 1000 stationary LIM runs, coupled and decoupled; the vertical line is the observed value.
+(c) Monthly lag autocorrelation of each region's SST: observed and implied by each LIM.\par}
+\end{figure}
+
+\subsection{Methods}
+\begin{itemize}
+  \item \textbf{Data.} ERA5 monthly SST, and ORAS5 monthly SSH (Zuo et al.\ 2019) for January
+        1958 to March 2026, the span of ORAS5 (``consolidated'' product through 2014,
+        ``operational'' after). Both are averaged onto the same 2\textdegree{} boxes. Tropics:
+        20\textdegree S--20\textdegree N, 120\textdegree E--70\textdegree W, Caribbean masked.
+        North Pacific: 20--66\textdegree N, 110\textdegree E--110\textdegree W.
+  \item \textbf{Preparation.} Each field is converted to monthly anomalies, linearly detrended and
+        smoothed with a 3-month running mean over 1958--2026. EOFs are computed separately for each
+        field in each block, with $\sqrt{\cos(\mathrm{lat})}$ weights.
+  \item \textbf{State.} Tropical block T = tropical SST PCs + tropical SSH PCs; North Pacific block
+        N = North Pacific SST PCs + SSH PCs. Main truncation: 10 + 6 tropical and 20 + 10 North
+        Pacific PCs (46 variables). Checks: 8 + 4 / 15 + 6 and 12 + 8 / 25 + 15. For a fair
+        comparison, an SST-only LIM is refitted on the same months with 10 / 20 PCs (checks 8 / 15
+        and 15 / 25), so differences come from SSH and not from the shorter record.
+  \item \textbf{Fit.} $L = \tau_0^{-1}\log\!\big(C(\tau_0)\,C(0)^{-1}\big)$ with $\tau_0 = 3$
+        months (Penland and Sardeshmukh 1995).
+  \item \textbf{Tropically driven part.} The North Pacific state forced only by the observed
+        tropical state through the coupling block:
+        $dy/dt = L_{NN}\,y + L_{NT}\,x_T(t)$, integrated month by month from $y = 0$ in January
+        1958. Each region's monthly SST anomaly is regressed on the North Pacific SST PCs, and the
+        same weights applied to $y$ give that region's tropically driven series. It is removed
+        either as is (``raw'') or scaled by the OLS slope of the region's winter series on it
+        (``calibrated'').
+  \item \textbf{AR(1).} November--March means for winters 1959--2026; rolling 15-winter AR(1) after
+        one linear detrend, as in Figs.~2 and 4 (windows ending 1973--2026; the unaltered series
+        match Figs.~2 and 4 with $r = 1.00$). ``Rise kept'' is the change from windows ending
+        2002--2010 to windows ending 2016--2026 after removal, divided by the observed change
+        (GOA $-0.25 \rightarrow 0.58$, EBS $-0.37 \rightarrow 0.68$).
+  \item \textbf{Null.} 1000 runs of the fitted LIM driven by white noise, of the same length after
+        a 20-year spin-up. Noise covariance $Q = -(LC_0 + C_0L^{\mathsf T})$, with negative
+        eigenvalues removed as in Penland and Matrosova (1994). Runs are \emph{coupled} (full $L$)
+        or \emph{decoupled} (the T--N blocks of $L$ and $Q$ set to zero). Model and observations
+        are compared on the region series rebuilt from the North Pacific SST PCs
+        ($R^2 = 0.93$--0.99).
+  \item \textbf{AL SD.} Correlation of each rolling AR(1) series with rolling AL SD, with
+        permutation $p$ as in Fig.~4.
+\end{itemize}
+
+
+\Needspace{14\baselineskip}
+\subsection{Results}
+
+\lbl{1. SSH fixes most of the LIM's missing memory.}
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.2}
+\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}X ccc}
+\toprule
+ & \textbf{SST-only} & \textbf{SST + SSH} & \textbf{Observed} \\
+\midrule
+Slowest mode e-folding (months), fitted at $\tau_0 = 1 / 3 / 6 / 12$ & 33 / 30 / 47 / 90 & 98 / 93 / 110 / 116 & -- \\
+North Pacific block on its own, e-folding (months) & 10 & 40 & -- \\
+GOA autocorrelation at lag 12 / 24 months & 0.31 / 0.15 & 0.36 / 0.18 & 0.30 / 0.20 \\
+EBS autocorrelation at lag 12 / 24 months & 0.35 / 0.19 & 0.40 / 0.22 & 0.45 / 0.32 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+The SST + SSH LIM roughly passes the tau test for its leading mode. EBS memory improves but is still
+too short (figure, panel c), and GOA memory at one year is now slightly too long. One fast, heavily damped mode lies
+near the Nyquist limit at $\tau_0 = 3$, a sign of sampling noise.
+
+\Needspace{14\baselineskip}
+\lbl{2. Removing the tropics (main truncation).}
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.2}
+\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}X cccccc}
+\toprule
+ & \multicolumn{3}{c}{\textbf{GOA}} & \multicolumn{3}{c}{\textbf{EBS}} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}
+\textbf{Series} & \textbf{\shortstack{Mean\\AR(1)}} & \textbf{\shortstack{Rise\\kept}} &
+  \textbf{\shortstack{$r$ with\\AL SD ($p$)}} &
+  \textbf{\shortstack{Mean\\AR(1)}} & \textbf{\shortstack{Rise\\kept}} &
+  \textbf{\shortstack{$r$ with\\AL SD ($p$)}} \\
+\midrule
+Observed               & 0.14  & 100\% & 0.55 (0.18) & 0.22  & 100\% & 0.73 (0.04) \\
+SST-only, raw          & 0.01  & 40\%  & 0.60 (0.12) & $-0.03$ & 10\%  & $-0.08$ (0.76) \\
+SST-only, calibrated   & 0.01  & 56\%  & 0.64 (0.09) & 0.12  & 81\%  & 0.66 (0.07) \\
+SST + SSH, raw         & $-0.16$ & 70\% & 0.78 (0.02) & $-0.18$ & 33\% & 0.73 (0.03) \\
+SST + SSH, calibrated  & $-0.12$ & 80\% & 0.77 (0.02) & 0.02  & 76\%  & 0.80 (0.01) \\
+\bottomrule
+\end{tabularx}
+\end{center}
+With SSH, the average persistence is gone once the tropical part is removed, but most of the rise
+remains (figure, panel a). The tropics-removed series still follow the original in time ($r = 0.74$--0.96). The
+2008--2025 trend in the tropics-removed series stays significant in the EBS for the calibrated
+removal ($p = 0.01$) and becomes borderline in the GOA ($p = 0.08$; 0.046 before removal).
+
+\lbl{3. The raw removal is not robust; the calibrated removal is.}
+\begin{itemize}
+  \item The tropically driven part only exists if the North Pacific block on its own is damped.
+        The first larger truncation planned (15 + 10 / 25 + 15) and two others in a sweep of 13
+        SST + SSH truncations have a growing mode in that block, so their tropically driven part
+        diverges. They are excluded.
+  \item Across the 10 stable SST + SSH truncations, the calibrated removal keeps 74--95\% of the
+        rise in the GOA and 65--97\% in the EBS. The raw removal keeps 13--93\% and 2--69\%.
+  \item The raw removal over-removes more as the North Pacific block's own memory lengthens. In the
+        worst case, subtracting it multiplies the variance of the winter series by 6.8 instead of
+        reducing it. The calibration slopes (0.11--0.94) show the LIM's tropical part is generally
+        too large.
+  \item The SST-only raw removal also depends on the fitting period: fitted on 1950--2026 instead of
+        1958--2026, it kept 77\% (GOA) and 41\% (EBS) of the rise instead of 40\% and 10\%.
+  \item The raw numbers are therefore not usable on their own. The calibrated removal and the null
+        runs are the evidence to rely on.
+\end{itemize}
+
+\Needspace{14\baselineskip}
+\lbl{4. Coupling sets the level of persistence, not the size of the swings.}
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.2}
+\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}X cc}
+\toprule
+\textbf{SST + SSH LIM, 1000 runs} & \textbf{Coupled} & \textbf{Decoupled} \\
+\midrule
+Median of mean AR(1), GOA / EBS (observed, EOF-resolved: 0.10 / 0.30) & 0.25 / 0.28 & $-0.02$ / $-0.04$ \\
+95th percentile of the SD of rolling AR(1), GOA / EBS & 0.30 / 0.31 & 0.29 / 0.29 \\
+$p$ for observed SD, GOA (0.34) & 0.017 & 0.010 \\
+$p$ for observed SD, EBS (0.31) & 0.051 & 0.027 \\
+$p$ for observed 2008--2025 trend, GOA / EBS & 0.042 / 0.018 & 0.029 / 0.017 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+Without tropical coupling, the model's winters are nearly independent from one year to the next.
+Coupling adds about 0.3 to the mean AR(1) but barely widens the swings (figure, panel b), and the observed
+swings and recent trend exceed both nulls. The SST-only LIM gives the same picture.
+
+\lbl{5. The AL SD link survives removal of the tropics.} After the calibrated removal, the GOA
+correlation with AL SD is 0.64--0.77 ($p$ 0.02--0.10) across the three SST + SSH truncations,
+against 0.55 ($p = 0.18$) for the observed series over the same windows. In the EBS it is 0.76--0.81
+($p$ 0.006--0.02), against 0.73 ($p = 0.04$). The tropically driven share of each window's variance
+does not track AL SD ($p$ 0.28--0.65).
+
+\subsection{What this means for H1}
+\begin{itemize}
+  \item \textbf{The mechanism is real for the level of persistence.} In the LIM, the tropics supply
+        essentially all of the average winter-to-winter memory of GOA and EBS SST. That matches
+        ``reddened ENSO'' (Newman et al.\ 2016) and Zhao et al.\ (2021).
+  \item \textbf{It does not explain the change.} The comparison table at the end of this note has
+        H1 predicting that the rise mostly disappears once the tropical part is removed. With the
+        robust (calibrated) removal, 65--97\% of it remains, and stationary tropical coupling does
+        not produce swings as large as observed.
+  \item \textbf{AL SD is not a symptom of the tropical forcing the LIM represents.} The AL SD link
+        sits in the non-tropical part, which points towards a direct Aleutian Low route (H3) or
+        towards changes in summer memory (H2).
+  \item \textbf{What is left of H1 is a change in the coupling itself.} The LIM is fitted to the
+        whole record, so it holds the tropics--North Pacific coupling fixed. A bridge that has
+        strengthened since the 1990s, as the literature suggests, would leave its extra effect in
+        the ``tropics-removed'' series. A LIM fitted separately to early and late periods, and the
+        ENSO-flavour test, would address this.
+  \item \textbf{SSH memory also bears on ocean dynamics.} The North Pacific block's own memory
+        rises from 10 to 40 months with SSH, so gyre and Rossby-wave adjustment does carry
+        multi-year memory, at least offshore.
+\end{itemize}
+
+\subsection{Caveats}
+\begin{itemize}
+  \item The LIM is linear and stationary. Tropical effects that depend on the state of the Pacific
+        (central vs eastern ENSO, nonlinear teleconnections) are only partly captured.
+  \item 819 months for 46--60 variables leaves real sampling error, as the Nyquist flag and the
+        unstable truncations show.
+  \item Ten North Pacific SSH PCs explain only 58\% of SSH variance there; much of the rest is
+        small-scale eddy variability, especially near the Kuroshio.
+  \item ORAS5 SSH before 1979 is less constrained by observations. In 1958--1974, ORAS5's grid
+        coordinates differ just enough that a column of points on a box edge moves into the
+        neighbouring 1\textdegree{} box; the median bias is under 0.1\,cm, about 1\% of the anomaly
+        SD.
+  \item North Pacific SSH steps up across the 2015 product switch (only 3\% of January steps are as
+        large), but it tracks SST ($r = 0.84$), and once SST is regressed out the step is ordinary
+        (54\%). It reflects the 2014--16 warming, not the product change.
+  \item The LIM overstates GOA persistence: the coupled null has a mean AR(1) of 0.25 against 0.10
+        observed.
+  \item AL SD itself was not split into tropically driven and residual parts (H1 test~3).
+\end{itemize}
+
+\subsection{Code and outputs}
+\begin{itemize}
+  \item ORAS5 SSH download: \texttt{downloads.R} Section 16 (one CDS request per year, in sequence).
+        Box means: \texttt{Data/ORAS5/oras5\_ssh\_pacific\_1deg\_1958\_2026.rds}.
+  \item Analysis: \texttt{analysis.R} Section 42D (needs Sections 42A and 42C).
+  \item Figure: \texttt{Figures/LIM\_SST\_SSH\_tropical\_coupling\_AR1.png}.
+  \item Tables: \texttt{Output/LIM\_SST\_SSH\_*.csv}: AR(1) statistics and series, tau test, region
+        autocorrelation, null, truncation sweep and the 2015 product-switch check.
+\end{itemize}
+
+\section{H2: Memory carried across summer at the surface by a cloud feedback}
+
+\subsection{Physics}
+North Pacific SST anomalies normally fade over summer: in Deser et al.\ (2003), the March-to-September
+correlation is about 0.2. That is why winter-to-winter memory has had to travel beneath the summer
+mixed layer. A positive summer feedback could instead keep the anomaly alive at the surface: warm SST
+weakens the stable layer that holds low clouds, so there are fewer clouds, more sunlight and warmer
+water. The anomaly is then still there when winter starts. In the EBS, earlier ice loss adds an
+ice--albedo version of the same loop. The AL's role is indirect: it sets up the winter anomaly that
+the feedback then sustains.
+
+\Needspace{6\baselineskip}
+\subsection{Support in the papers}
+\begin{itemize}
+  \Needspace{4\baselineskip}
+  \item \textbf{Newman et al.\ (2016):}
+    \begin{itemize}
+      \item Low cloud in the northeast Pacific is a positive feedback on SST.
+      \item Decadal low-cloud variability peaks near 35\textdegree N, south of the subarctic front.
+      \item Coastal low clouds along the whole west coast vary with PDO-related SST.
+    \end{itemize}
+  \item \textbf{Deser et al.\ (2003):} their run with zero summer damping shows winter-to-winter
+        persistence depends on summer losses.
+  \item \textbf{Deser et al.\ (2010):} the SST response scales as 1/mixed-layer depth, so shallower
+        summer mixed layers under warming amplify the same radiative anomaly.
+\end{itemize}
+
+\Needspace{8\baselineskip}
+\subsection{Our evidence}
+\textbf{For (the strongest data support of the three):}
+\begin{itemize}
+  \item In the MOM6 budget, the whole EBS persistence gain (+0.96, 2008 to 2025 windows) and most of
+        the GOA gain (+0.38 of +0.60) are in March--August, while winter entrainment weakened.
+        Within March--August the radiative term grew most, though MOM6's summer split between
+        surface flux and residual is uncertain.
+  \item In ERA5, the EBS March--August shortwave response to the previous winter's SST rose from
+        1.5 to 10.7\,W\,m$^{-2}$\,K$^{-1}$.
+  \item GOA DFA trend~1 pairs a positive spring--summer shortwave response with a negative longwave
+        response. That is the signature of thinning cloud: the shortwave increase needs a cloud or
+        ice change. This trend tracks SST AR(1) ($r = 0.79$).
+  \item The geography fits: the largest increases off California and Baja sit under the subtropical
+        stratocumulus deck, and the central North Pacific patch near 35\textdegree N is where Newman
+        places the decadal low-cloud maximum. \emph{Caveat:} both areas lie inside the
+        15--55\textdegree N box where von Salzen et al.\ (2025) found the 2003--2022 cloud dimming
+        was mostly aerosol-driven, so this geography fits aerosol forcing equally well. The AR(1)
+        trend map keeps its pattern when each window is detrended (pattern $r = 0.95$, Section 42B),
+        so a smooth aerosol trend alone does not explain it.
+\end{itemize}
+\lbl{Against:}
+\begin{itemize}
+  \item The link to AL SD is weak. The EBS shortwave rise is a monotonic trend ($p = 0.44$ against
+        AL SD) that looks like ice loss, and GOA trend~1 tracks AR(1) but not AL SD.
+  \item The flux responses are partly built from SST itself.
+  \item ERA5 clouds are modelled, not observed, and MOM6 takes its shortwave from ERA5, so neither
+        tests H2 independently. ERA5's cloud scheme uses fixed droplet numbers and its radiation a
+        fixed aerosol climatology, so ERA5 has no aerosol--cloud effects. The shortwave evidence
+        above therefore cannot be an aerosol artefact, but it also misses any real aerosol-driven
+        cloud change. Against CERES, ERA5's March--August surface shortwave tracks the year-to-year
+        changes closely ($r = 0.84$ GOA, 0.90 EBS), but its EBS swings are about 30\% larger than
+        CERES's.
+        Its GOA trend falls below CERES by 1.7\,W\,m$^{-2}$ per decade over 2003--2022 ($p = 0.12$)
+        and 2.1 over 2001--2025 ($p = 0.01$); see step 0.
+  \item Satellite cloud records include aerosol effects, so a satellite-based test must separate
+        them out. Over 15--55\textdegree N, von Salzen et al.\ (2025) attribute 69\% (55--85\%) of
+        the 2003--2022 fall in cloud reflectivity to falling aerosol, mostly through less extensive,
+        shorter-lived cloud. The cloud response to warmer SST, H2's mechanism, made up the other
+        31\%, possibly less. Aerosol-driven dimming has the same signature as H2: more shortwave,
+        less cloud. Step 0 finds no detectable aerosol signal in the northern GOA or the EBS, but
+        the southern GOA resembles the paper's box.
+\end{itemize}
+
+\subsection{Nonstationarity}
+This is the hypothesis most tied to climate change (shoaling summer mixed layers, ice loss). It could
+explain a notable feature of Fig.~4. By eye, AR(1) in the 2020s windows (0.6--0.8) is higher than in
+the 1980s (0.3--0.4), even though AL SD was lower (about +0.6 vs +1.5--2 SD). So each unit of AL SD
+now buys more AR(1). It would also fit the EBS break around 2000.
+
+Falling aerosol could add to this. von Salzen et al.\ (2025) note that aerosol--cloud effects grow
+as the air gets cleaner, and clean clouds drizzle and break up more readily. If clean clouds also
+respond more strongly to SST, the H2 feedback would strengthen as emissions fall. This is our
+conjecture, not a result of the paper; test~2 below includes a term for it.
+
+\subsection{Tests}
+\begin{enumerate}
+  \item \textbf{Seasonal lag-autocorrelation curves} (Deser et al.\ 2003, Figs.~6 and 15), comparing
+        the 1980s, the 2000s minimum and 2011--2025, with surrogate tests, both region-wide and cell
+        by cell. All the data are in hand. H2 predicts the summer minimum fills in. H1 and H3 predict
+        the summer dip stays and only the winter rebound rises. \emph{Done: see ``H2 test 1:
+        seasonal lag-autocorrelation curves''.}
+  \item \textbf{Cloud coupling, with aerosol and circulation controls.} Revised on 4 December 2026
+        after reading Klavans et al.\ (2025) and von Salzen et al.\ (2025); this replaces the
+        planned ERA5 low-cloud request.
+    \begin{itemize}
+      \item \emph{Data:} CERES EBAF reflected shortwave and cloud radiative effect at the top of
+            the atmosphere and the surface (March 2000 on; Loeb et al.\ 2018); low cloud from MODIS
+            (2002 on) and, back to 1979, an AVHRR record (CLARA-A3 or PATMOS-x); MODIS droplet
+            number (2003--2022; Gryspeerdt et al.\ 2022, extended by von Salzen et al.\ 2025); and,
+            from ERA5, which observes them well, SST, inversion strength, subsidence and sea-level
+            pressure.
+      \item \emph{Model:} March--August cloud (or cloud radiative effect) regressed on the previous
+            winter's SST, same-season inversion strength and subsidence, and log droplet number,
+            optionally with an SST $\times$ log droplet number term. Detrend within each 15-year
+            window, or high-pass at 10 years. Droplet number gives only about six windows (ending
+            2017--2022), so also fit one 2003--2022 regression with an SST $\times$ year term.
+      \item \emph{Why lagged:} H2 runs from winter SST to the following spring--summer cloud,
+            whereas aerosol forcing runs from cloud to SST within the same season.
+      \item \emph{Why the controls:} a cloud-on-SST regression without an aerosol term credits
+            SST with aerosol effects whenever the two trends overlap. Andersen et al.\ (2022)
+            explained the 2001--2020 northeast Pacific low-cloud decline by inversion strength and
+            SST alone; von Salzen et al.\ (2025) put most of it on aerosol. Emissions also move the
+            Aleutian Low and the PDO on multidecadal time scales (Klavans et al.\ 2025; models
+            under-represent this), and Wang et al.\ (2024) link China's aerosol cuts to northeast
+            Pacific warm blobs through the Aleutian Low. The circulation terms and the detrending
+            handle that route.
+      \item \emph{Before 2003:} there is no droplet number. Use MERRA-2 sulphate (1980 on) as a
+            rough stand-in, or compare SST-only coefficients before and after 2003.
+      \item \emph{Where:} step 0 suggests the aerosol term matters in the GOA south of
+            55\textdegree N and little in the northern GOA and the EBS.
+    \end{itemize}
+  \item \textbf{EBS split.} Separate ice-covered from open-water months to tell ice--albedo apart from
+        cloud.
+\end{enumerate}
+
+\Needspace{12\baselineskip}
+\lbl{Reading test 2.}
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.2}
+\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}p{0.38\linewidth}}
+\toprule
+\textbf{Outcome} & \textbf{Interpretation} \\
+\midrule
+SST coefficient rises across windows, with droplet number included & H2 \\
+The rise disappears when droplet number is added & Aerosol confounding \\
+SST $\times$ droplet-number term significant (SST effect larger in clean air) & Falling aerosol
+  strengthens the H2 feedback \\
+SST coefficient shrinks when inversion strength and pressure are added & Circulation change (the
+  Klavans et al.\ route) \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\section{H2 test, step 0: does the aerosol--cloud signal reach the GOA and EBS?}
+
+\textbf{Question.} von Salzen et al.\ (2025) found aerosol-driven cloud dimming over
+15--55\textdegree N. Our GOA polygon spans 50--61\textdegree N, so only its southern part lies in
+their box, and the EBS (53--65\textdegree N) lies almost entirely outside it. Before an aerosol term
+goes into H2 test~2, two checks. Did droplet number, aerosol, cloud and cloud shortwave change over
+2003--2022 in our regions as they did in the paper's box? And does ERA5, which has no aerosol--cloud
+effects, match the observed shortwave? Run in \texttt{analysis.R} Section 43.
+
+\textbf{Short answer.}
+\begin{itemize}
+  \item North of 55\textdegree N and in the EBS, no aerosol signal is detectable. Droplet number did
+        not fall, cloud did not dim, and droplet number does not track cloud shortwave from year to
+        year.
+  \item The GOA south of 55\textdegree N looks like the paper's box (droplet number $-2.9$\,cm$^{-3}$
+        and cloud radiative effect $+1.6$\,W\,m$^{-2}$ per decade), but neither trend is significant
+        at this scale.
+  \item Column aerosol fell by 8--12\% per decade in every region.
+  \item ERA5's surface shortwave tracks CERES closely from year to year ($r = 0.79$--$0.91$). Its
+        EBS swings are 26--50\% larger than CERES's, and its GOA March--August trend runs about
+        2\,W\,m$^{-2}$ per decade below CERES (significant over 2001--2025 only).
+\end{itemize}
+
+\subsection{Methods}
+\begin{itemize}
+  \item \textbf{Data:} von Salzen et al.'s observational archive, monthly 2003--2022 on the
+        authors' T63 grid (about 2.8\textdegree). It comes from Zenodo
+        (\href{https://doi.org/10.5281/zenodo.14852523}{doi:10.5281/zenodo.14852523}) through
+        \texttt{downloads.R} Section 17, and holds:
+    \begin{itemize}
+      \item MODIS Terra droplet number (Gryspeerdt et al.\ 2022): the mean of four sampling
+            strategies, each also run separately;
+      \item MISR aerosol optical depth;
+      \item MODIS cloud fraction and liquid droplet radius;
+      \item CERES EBAF top-of-atmosphere shortwave cloud radiative effect (CRE; a rise means less
+            reflective cloud);
+      \item HadCRUT5 surface temperature.
+    \end{itemize}
+  \item \textbf{Seasons:} the archive fills months that have no retrievals, which at
+        50--65\textdegree N means winter. Retrieval-based fields therefore use April--August, and CRE
+        uses March--August (H2's season).
+  \item \textbf{Regions:} the GOA and EBS polygons, with the GOA also split at 55\textdegree N.
+        Each T63 cell is weighted by the ERA5 0.25\textdegree{} ocean points it holds inside the
+        polygon. Values for the paper's box come from the archive's own regional series.
+  \item \textbf{Trends:} least squares per decade with a 95\% CI, as in the paper. This reproduces
+        the paper's annual box trends (droplet number $-2.89$\,cm$^{-3}$, CRE
+        $+1.18$\,W\,m$^{-2}$). $p$ uses an AR(1) effective sample size.
+  \item \textbf{ERA5 check:} ERA5 net surface shortwave (\texttt{ssr}) against CERES EBAF Ed4.2.1
+        all-sky net surface shortwave (1\textdegree, March 2000 to July 2026; \texttt{downloads.R}
+        Section 18). Polygon means use the same ERA5-point weights. The comparison covers
+        2003--2022 (the archive's years) and 2001--2025, for March--August and the ice-free
+        June--August.
+\end{itemize}
+
+\Needspace{24\baselineskip}
+\subsection{Results}
+\lbl{1. Trends, 2003--2022, per decade ($p$ in brackets).}
+\begin{center}
+\footnotesize
+\renewcommand{\arraystretch}{1.2}
+\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}X ccccc}
+\toprule
+\textbf{Variable} & \textbf{\shortstack{Paper's box\\15--55\textdegree N}} &
+  \textbf{\shortstack{GOA\\$<$55\textdegree N}} & \textbf{\shortstack{GOA\\$\ge$55\textdegree N}} &
+  \textbf{\shortstack{GOA\\all}} & \textbf{EBS} \\
+\midrule
+Droplet number, Apr--Aug (cm$^{-3}$) & $-2.51$ (0.26) & $-2.92$ (0.28) & $-1.98$ (0.62) & $-2.60$ (0.37) & $+2.28$ (0.59) \\
+\quad range over four sampling strategies & -- & $-7.0$ to $-0.9$ & $-7.4$ to $+0.3$ & $-7.1$ to $-0.5$ & $-2.6$ to $+4.0$ \\
+Aerosol optical depth, Apr--Aug (\%) & $-11$ (0.001) & $-9$ (0.22) & $-12$ (0.19) & $-10$ (0.19) & $-8$ (0.32) \\
+Cloud fraction, Apr--Aug (\% points) & $-0.69$ (0.06) & $-0.43$ (0.50) & $+0.09$ (0.94) & $-0.26$ (0.76) & $-0.11$ (0.81) \\
+Liquid droplet radius, Apr--Aug ($\mu$m) & $+0.11$ (0.36) & $+0.07$ (0.60) & $-0.02$ (0.87) & $+0.04$ (0.75) & $-0.12$ (0.24) \\
+CRE, Mar--Aug (W\,m$^{-2}$) & $+1.38$ (0.03) & $+1.63$ (0.24) & $-0.58$ (0.74) & $+0.90$ (0.54) & $-1.72$ (0.17) \\
+CRE, annual (W\,m$^{-2}$) & $+1.18$ (0.02) & $+1.46$ (0.11) & $+0.09$ (0.94) & $+1.00$ (0.30) & $-0.71$ (0.26) \\
+Surface temperature, Mar--Aug (K) & $+0.28$ (0.07) & $+0.46$ (0.47) & $+0.42$ (0.50) & $+0.44$ (0.48) & $+0.68$ (0.40) \\
+\midrule
+$r$(droplet number, CRE), Apr--Aug, detrended & $-0.40$ (0.08) & $-0.04$ (0.86) & $+0.21$ (0.37) & $+0.04$ (0.88) & $+0.36$ (0.12) \\
+\bottomrule
+\end{tabularx}
+\end{center}
+A negative $r$ in the last row means more droplets go with more reflective cloud, the aerosol
+signature. Only the paper's box shows it.
+
+\begin{figure}[!t]
+  \centering
+  \includegraphics[width=\linewidth]{../Figures/H2_step0_aerosol_cloud_GOA_EBS.png}\par\vspace{3pt}
+{\small \textbf{Figure: H2 step 0.} Annual values, 2003--2022, of MODIS droplet number
+(April--August, top) and CERES top-of-atmosphere shortwave cloud radiative effect (March--August,
+bottom; higher means less reflective cloud), for the paper's northeast Pacific box, the GOA south
+and north of 55\textdegree N, and the EBS. Panel text: least-squares trend per decade, its 95\% CI,
+and $p$ with an AR(1) effective sample size. The dashed trend line is drawn only where
+$p < 0.05$. Axes differ between panels.\par}
+\end{figure}
+
+\Needspace{16\baselineskip}
+\lbl{2. ERA5 vs CERES net surface shortwave.}
+\begin{center}
+\footnotesize
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}l c c c c c c c c}
+\toprule
+\textbf{Region, season} & \textbf{Years} & \textbf{\shortstack{ERA5\\trend}} & \textbf{\shortstack{CERES\\trend}} &
+  \textbf{\shortstack{CERES\\$-$ ERA5}} & \textbf{95\% CI} & \textbf{$p$} & \textbf{\shortstack{$r$,\\detrended}} &
+  \textbf{\shortstack{ERA5\\per unit}} \\
+\midrule
+GOA, Mar--Aug & 2003--22 & $-0.62$ & $+1.10$ & $+1.71$ & $-0.46$ to $+3.89$ & 0.12 & 0.84 & 0.95 \\
+GOA, Mar--Aug & 2001--25 & $-1.28$ & $+0.77$ & $+2.05$ & $+0.63$ to $+3.47$ & 0.01 & 0.84 & 0.97 \\
+GOA, Jun--Aug & 2003--22 & $+0.29$ & $+0.44$ & $+0.15$ & $-3.72$ to $+4.03$ & 0.93 & 0.80 & 1.00 \\
+GOA, Jun--Aug & 2001--25 & $-1.28$ & $+0.10$ & $+1.38$ & $-1.14$ to $+3.90$ & 0.27 & 0.79 & 1.00 \\
+\midrule
+EBS, Mar--Aug & 2003--22 & $+4.45$ & $+2.63$ & $-1.82$ & $-4.72$ to $+1.09$ & 0.36 & 0.90 & 1.26 \\
+EBS, Mar--Aug & 2001--25 & $-0.90$ & $-0.45$ & $+0.45$ & $-1.73$ to $+2.63$ & 0.80 & 0.91 & 1.30 \\
+EBS, Jun--Aug & 2003--22 & $+1.75$ & $+0.63$ & $-1.11$ & $-5.11$ to $+2.88$ & 0.63 & 0.85 & 1.33 \\
+EBS, Jun--Aug & 2001--25 & $-3.78$ & $-2.51$ & $+1.27$ & $-1.76$ to $+4.30$ & 0.44 & 0.89 & 1.50 \\
+\bottomrule
+\end{tabular*}
+\end{center}
+Trends are in W\,m$^{-2}$ per decade; both series are all-sky net surface shortwave. The last
+column is ERA5 per unit of CERES: the slope of detrended ERA5 on detrended CERES (1 = same size
+of year-to-year swings).
+
+\subsection{What this means for H2}
+\begin{itemize}
+  \item The aerosol control in test~2 matters mainly for the southern GOA. In the northern GOA and
+        the EBS it is unlikely to change the results. Twenty years cannot rule out a decline there
+        as large as the paper's: every 95\% interval includes $-2.9$.
+  \item Column aerosol fell by similar fractions in every region, but droplet number and cloud
+        responded detectably only in the paper's box. One possibility is that aerosol carried this
+        far north travels above the boundary-layer clouds that matter for H2.
+  \item Both GOA halves show a droplet spike in 2008--2009. It coincides with the Okmok and Kasatochi
+        (2008) and Redoubt and Sarychev Peak (2009) eruptions. That makes it a natural aerosol test,
+        and an outlier to handle in any trend.
+  \item For the existing evidence, ERA5's year-to-year surface shortwave is realistic in timing in
+        both regions ($r = 0.79$--$0.91$), which supports the ERA5-based response estimates. In the
+        GOA it also has the right size of swings.
+  \item In the EBS, ERA5's swings are 26--50\% larger than CERES's. The ERA5 response of EBS
+        March--August shortwave to SST (1.5 rising to 10.7\,W\,m$^{-2}$\,K$^{-1}$) may therefore be
+        overstated in size. Test~2 should repeat it with CERES.
+  \item ERA5's GOA March--August trend runs about 2\,W\,m$^{-2}$ per decade below CERES's,
+        significant over 2001--2025 ($p = 0.01$) but not over 2003--2022 ($p = 0.12$). It comes
+        mostly from spring: June--August differs less. That fits ERA5 missing aerosol-driven
+        dimming in the southern GOA, but doesn't show it.
+\end{itemize}
+
+\subsection{Caveats}
+\begin{itemize}
+  \item Twenty years and small regions give wide trend intervals; droplet number varies by
+        10--20\,cm$^{-3}$ from year to year.
+  \item MODIS droplet number is less reliable at high latitudes (low sun, broken and mixed-phase
+        cloud). April--August values in our regions (100--130\,cm$^{-3}$) are well above the
+        paper's box (66).
+  \item The archive's fields were interpolated and gap-filled by the authors. They use MODIS Terra
+        only; in the paper, Aqua gave similar trends. Terra stops observing in December 2026.
+  \item CERES surface fluxes are computed (MODIS or VIIRS clouds, reanalysis meteorology and
+        radiative transfer, adjusted to the measured top-of-atmosphere fluxes). The record uses Terra
+        alone until mid-2002 and NOAA-20 from April 2022, so the 2001--2025 trends span two
+        satellite changes.
+\end{itemize}
+
+\subsection{Code and outputs}
+\begin{itemize}
+  \item Downloads:
+    \begin{itemize}
+      \item \texttt{downloads.R} Section 17: the Zenodo archive (no login), in
+            \texttt{Data/vonSalzen2025/};
+      \item Section 18: CERES EBAF Ed4.2.1 (NASA Earthdata login in
+            \texttt{\textasciitilde/.netrc}), cropped to
+            \texttt{Data/CERES/ceres\_ebaf421\_sw\_45\_70N\_180\_240E.rds}.
+    \end{itemize}
+  \item Analysis: \texttt{analysis.R} Section 43.
+  \item Figure: \texttt{Figures/H2\_step0\_aerosol\_cloud\_GOA\_EBS.png}.
+  \item Tables, all in \texttt{Output/}:
+    \begin{itemize}
+      \item trends: \texttt{H2\_step0\_aerosol\_cloud\_trends\_2003\_2022.csv};
+      \item seasonal series: \texttt{H2\_step0\_seasonal\_series\_2003\_2022.csv};
+      \item ERA5 vs CERES (both periods): \texttt{H2\_step0\_ERA5\_vs\_CERES\_2003\_2022.csv}.
+    \end{itemize}
+\end{itemize}
+
+\Needspace{12\baselineskip}
+\section{H2 test 1: seasonal lag-autocorrelation curves}
+
+\textbf{Question.} When winter AR(1) is high, does the summer dip in SST persistence fill in? H2
+predicts it does. H1 and H3 predict that the summer dip stays and only the winter rebound rises.
+The test follows Deser et al.\ (2003, Figs.~6 and 15) and is run in \texttt{analysis.R}
+Section 44.
+
+\textbf{Short answer.}
+\begin{itemize}
+  \item From the 2000s minimum (winters 1988--2002) to 2011--2025, the summer level rose in both
+        regions: GOA $+0.81$ ($p = 0.02$), EBS $+0.67$ ($p = 0.06$). The winter level rose less
+        ($+0.56$, $p = 0.10$; $+0.49$, $p = 0.22$), and the rebound from summer to winter did not
+        grow. This is H2's signature, not the one H1 and H3 predict.
+  \item The summer rise survives removing each era's own trend, moving the base month to February
+        or April, and leaving out any one year.
+  \item Across the North Pacific the summer change is not field-significant on its own (7.6\% of
+        the area at $p \le 0.05$, against 4.4\% expected). But its pattern matches the AR(1) trend
+        map ($r = 0.58$, $p = 0.001$), while the change in the rebound does not ($r = 0.07$).
+  \item Against the 1980s peak (1972--1986), no regional difference is significant. The 1980s
+        winter persistence comes from the 1976/77 step: removing each era's own line drops the GOA
+        winter level from 0.52 to $-0.11$, while 2011--2025 keeps 0.73 (summer) and 0.52
+        (winter).
+  \item A summer that fills in is necessary for H2 but not sufficient. Persistent spring and summer
+        forcing would fill it in the same way; test~2 is what separates the two.
+\end{itemize}
+
+\subsection{Methods}
+\begin{itemize}
+  \item \textbf{Curves:} the correlation of each place's March SST anomaly with its anomaly 0--24
+        months later, over an era's base years (Deser et al.\ 2003, Fig.~6). March is when the
+        winter mixed layer is deepest.
+  \item \textbf{Data:} ERA5 monthly SST, April 1950 to March 2026. Each calendar month's series has
+        its own straight line removed, which is the per-month form of the full-record detrend behind
+        the AR(1). The region series are Fig.~2's polygon means. The maps use 1\textdegree{} boxes
+        (ERA5 0.25\textdegree{} cells averaged, at least four ocean cells) over
+        160--250\textdegree E, 20--66\textdegree N. Of 3,297 boxes, 99 are dropped because their
+        March or December--March SST is held at the freezing point under sea ice in some era (SD
+        $< 0.05$\,\textdegree C).
+  \item \textbf{Eras:} 15-winter windows of Fig.~2's rolling AR(1).
+    \begin{itemize}
+      \item The 1980s peak is the window ending in the 1980s with the highest GOA--EBS mean AR(1):
+            1972--1986 (0.41).
+      \item The 2000s minimum is the window ending in the 2000s with the lowest: 1988--2002
+            ($-0.48$).
+      \item The third is 2011--2025 (0.60).
+    \end{itemize}
+        The base Marches are each window's first 14 winters, so the March-to-March pairs are the
+        window's 14 winter-to-winter pairs.
+  \item \textbf{Statistics,} fixed from Deser's curves before ours were computed:
+    \begin{itemize}
+      \item summer level $S$, the mean correlation over July--September (lags 4--6);
+      \item winter level $W$, the mean over December--March of the next winter (lags 9--12);
+      \item rebound $W - S$.
+    \end{itemize}
+        A variant also removes each era's own straight line (as in Section 42A), so a drift inside
+        an era cannot pass for persistence.
+  \item \textbf{Surrogates:} 1,999 multivariate phase-randomised surrogates (Prichard and Theiler
+        1994). Each place's 12 calendar-month series get the same random Fourier phases.
+    \begin{itemize}
+      \item This keeps the record's whole seasonal lag structure, re-emergence and decadal variance
+            included, but makes it stationary. Under this null the eras differ only by sampling.
+      \item The same phases serve every place, which keeps the spatial coherence the field tests
+            need.
+      \item Surrogates are detrended like the data. All $p$ are two-sided.
+    \end{itemize}
+  \item \textbf{Map tests:}
+    \begin{itemize}
+      \item $p$ for each box, then Benjamini--Hochberg FDR over each map.
+      \item Field significance (Livezey and Chen 1983): the area-weighted share of boxes at
+            $p \le 0.05$, compared with the same share in each surrogate.
+      \item The area-weighted pattern correlation with Section 33's trend in SST AR(1) (windows
+            ending 2008--2025; the AR(1) trend map). Its $p$ comes from the surrogates.
+    \end{itemize}
+  \item \textbf{Robustness:} base month February or April, with $S$ and $W$ keeping their calendar
+        months; and leaving out each base year in turn.
+\end{itemize}
+
+\Needspace{16\baselineskip}
+\subsection{Results}
+\lbl{1. Region levels and era differences, March base ($p$ in brackets).}
+\begin{center}
+\footnotesize
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}l c c c c c c}
+\toprule
+\textbf{Region, level} & \textbf{1972--86} & \textbf{1988--2002} & \textbf{2011--25} &
+  \textbf{\shortstack{All\\years}} & \textbf{\shortstack{2011--25 minus\\1988--2002}} &
+  \textbf{\shortstack{2011--25 minus\\1972--86}} \\
+\midrule
+GOA summer, Jul--Sep & 0.49 & $-0.07$ & 0.74 & 0.37 & $+0.81$ (0.02) & $+0.25$ (0.43) \\
+GOA winter, Dec--Mar & 0.52 & $-0.02$ & 0.54 & 0.40 & $+0.56$ (0.10) & $+0.02$ (0.96) \\
+GOA rebound, $W - S$ & $+0.03$ & $+0.05$ & $-0.20$ & $+0.03$ & $-0.25$ (0.44) & $-0.23$ (0.47) \\
+\midrule
+EBS summer, Jul--Sep & 0.39 & $-0.05$ & 0.62 & 0.44 & $+0.67$ (0.06) & $+0.24$ (0.48) \\
+EBS winter, Dec--Mar & 0.36 & $-0.03$ & 0.45 & 0.31 & $+0.49$ (0.22) & $+0.09$ (0.81) \\
+EBS rebound, $W - S$ & $-0.02$ & $+0.01$ & $-0.17$ & $-0.13$ & $-0.18$ (0.60) & $-0.15$ (0.68) \\
+\bottomrule
+\end{tabular*}
+\end{center}
+Against the stationary null, the GOA summer level in 2011--2025 is unusually high ($p = 0.03$). The
+2000s summer levels are unusually low (GOA $p = 0.09$, EBS $p = 0.07$). No winter level is unusual
+($p \ge 0.16$). The 1980s minus the 2000s gives GOA $+0.56$ ($p = 0.11$) in summer and $+0.54$
+($p = 0.12$) in winter; for the EBS, $+0.43$ ($p = 0.22$) and $+0.39$ ($p = 0.33$).
+
+\begin{figure}[!t]
+  \centering
+  \includegraphics[width=\linewidth]{../Figures/H2_test1_lag_acf_regions.png}\par\vspace{3pt}
+{\small \textbf{Figure: H2 test 1, regions.} (a) Correlation of the March SST anomaly with the
+anomaly 0--24 months later, for three 15-winter eras (14 base years each) and for all years
+(1951--2026, dashed). Grey: the 95\% range of a 14-year era's curve under the stationary surrogate
+null. Shading marks the summer (July--September) and winter (December--March) windows. (b)
+2011--2025 minus each earlier era, with the null's pointwise 95\% range. The $p$ values are the
+window tests (two-sided, 1,999 surrogates), keyed by the line colour of each difference.\par}
+\end{figure}
+
+\Needspace{14\baselineskip}
+\lbl{2. Robustness: 2011--2025 minus 1988--2002 ($p$ in brackets).}
+\begin{center}
+\footnotesize
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}l c c c c}
+\toprule
+\textbf{Version} & \textbf{GOA summer} & \textbf{GOA winter} & \textbf{EBS summer} & \textbf{EBS winter} \\
+\midrule
+March base (as Table 1) & $+0.81$ (0.02) & $+0.56$ (0.10) & $+0.67$ (0.06) & $+0.49$ (0.22) \\
+March, each era's line removed & $+0.80$ (0.03) & $+0.54$ (0.12) & $+0.67$ (0.06) & $+0.42$ (0.24) \\
+February base & $+0.77$ (0.03) & $+0.81$ (0.04) & $+0.83$ (0.03) & $+0.82$ (0.04) \\
+April base & $+0.49$ (0.08) & $+0.28$ (0.38) & $+0.53$ (0.07) & $+0.47$ (0.24) \\
+March, one year left out (range) & $+0.69$ to $+0.96$ & $+0.47$ to $+0.72$ & $+0.39$ to $+0.86$ & $+0.31$ to $+0.60$ \\
+\bottomrule
+\end{tabular*}
+\end{center}
+The summer rise is the one feature that holds in every version. The winter rise depends on the base
+month: from February it is as large as the summer rise. The years whose removal matters most are
+1999 (GOA) and 2012 (EBS).
+
+\begin{figure}[!t]
+  \centering
+  \includegraphics[width=\linewidth]{../Figures/H2_test1_lag_acf_maps.png}\par\vspace{3pt}
+{\small \textbf{Figure: H2 test 1, differences by 1\textdegree{} box.} 2011--2025 minus 1988--2002
+(a, b) and minus 1972--1986 (c, d), for the summer level (a, c) and the winter level (b, d). No box
+passes FDR $q \le 0.05$, so no significance contour is drawn. Compare the AR(1) trend map
+(Section 33).\par}
+\end{figure}
+
+\Needspace{12\baselineskip}
+\lbl{3. Maps: area shares, field significance and match to the AR(1) trend map.}
+\begin{center}
+\footnotesize
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}l c c c c}
+\toprule
+\textbf{Difference, level} & \textbf{\shortstack{Area\\that rose}} &
+  \textbf{\shortstack{Area at $p \le 0.05$\\(null median)}} & \textbf{Field $p$} &
+  \textbf{\shortstack{$r$ with AR(1)\\trend map ($p$)}} \\
+\midrule
+2011--25 minus 1988--2002, summer & 57\% & 7.6\% (4.4\%) & 0.17 & 0.58 (0.001) \\
+\quad winter & 45\% & 6.1\% (4.1\%) & 0.28 & 0.71 ($<0.001$) \\
+\quad rebound & 34\% & 4.4\% (4.4\%) & 0.50 & 0.07 (0.69) \\
+2011--25 minus 1972--86, summer & 60\% & 13.8\% (4.2\%) & 0.015 & 0.48 (0.004) \\
+\quad winter & 63\% & 2.6\% (4.1\%) & 0.75 & 0.38 (0.07) \\
+\quad rebound & 55\% & 0.9\% (4.5\%) & 0.98 & $-0.30$ (0.08) \\
+\bottomrule
+\end{tabular*}
+\end{center}
+Areas are cos(latitude)-weighted over 3,198 boxes. With each era's own line removed, the field $p$
+values against 1972--1986 fall to 0.002 (summer) and 0.046 (winter); against 1988--2002 they stay
+at 0.13 and 0.22. In the summer change since the 2000s, the largest increases are in the GOA and
+EBS ($+0.5$ to $+0.7$ over 5\textdegree{} blocks). Smaller ones ($+0.2$ to $+0.4$) lie in a band at
+35--45\textdegree N from 160\textdegree E to 170\textdegree W, south of 35\textdegree N between
+170\textdegree W and 150\textdegree W, and off California and Baja. The largest decreases are in the
+western subarctic near Kamchatka (to $-0.6$). Smaller ones lie at 25--35\textdegree N near the date
+line and at 30--40\textdegree N, 125--140\textdegree W.
+
+\begin{figure}[!t]
+  \centering
+  \includegraphics[width=\linewidth]{../Figures/H2_test1_lag_acf_era_maps.png}\par\vspace{3pt}
+{\small \textbf{Figure: H2 test 1, levels by era} (as Deser et al.\ 2003, Fig.~15). Summer level
+(a--c) and winter level (d--f) of the March-based correlation in each era, 1\textdegree{} boxes;
+white boxes in the EBS are held at the freezing point under sea ice.\par}
+\end{figure}
+
+\subsection{What this means for H2}
+\begin{itemize}
+  \item From the 2000s minimum to 2011--2025, the H1/H3 signature is not what happened. The summer
+        level changed at least as much as the winter level, in both regions and with every base
+        month, and the rebound shrank rather than grew. That is H2's prediction. It also fits the
+        MOM6 budget, which places the persistence gain in March--August.
+  \item The test cannot show that the summer rose \emph{more} than the winter, because no rebound
+        change is significant. H1 or H3 contributions on top of H2 are therefore not ruled out.
+  \item Across the basin, AR(1) rose where summer persistence rose ($r = 0.58$), not where the
+        rebound grew ($r = 0.07$). That links the summer change to the trend map's geography,
+        including the central North Pacific and the California Current. Taken box by box, though,
+        the summer change is too noisy to stand on its own.
+  \item The two AR(1) peaks may not share a mechanism. The 1980s winter persistence was the
+        1976/77 step, and its summer level was moderate. The 2011--2025 persistence survives
+        within-era detrending and is carried through summer. This fits the H2 nonstationarity note
+        above: AR(1) per unit AL SD is higher now than in the 1980s.
+  \item The EBS has little winter rebound even over the full record (winter 0.31, below summer
+        0.44), probably because March SST is partly held at freezing under ice. There the H1/H3
+        rebound signature was weak to begin with.
+  \item Next: test~2 (cloud coupling, with aerosol and circulation controls) separates a cloud
+        feedback from persistent summer forcing, which these curves cannot.
+\end{itemize}
+
+\subsection{Caveats}
+\begin{itemize}
+  \item Fourteen base years per era is very few. The null SD of an era difference is 0.33--0.38, so
+        only the largest changes are detectable, and none at single boxes after FDR.
+  \item Persistent spring and summer forcing also fills the summer. 2011--2025 is dominated by the
+        2014--16 and 2019--20 heatwaves, whose persistence has been tied to remote atmospheric
+        forcing (Di Lorenzo and Mantua 2016) and ocean dynamics (Long et al.\ 2025). Removing each
+        era's line excludes a steady drift, not swings within the era.
+  \item The 1980s and 2000s eras were chosen as AR(1) extremes, and the winter level is close to
+        winter-to-winter AR(1). Winter differences are therefore partly built in by the selection.
+        The summer level was not selected on, which makes the summer result the informative one.
+  \item The surrogates are Gaussian and linear. Phase randomisation treats the record as circular;
+        each calendar-month series is detrended first, which limits the jump where 2026 wraps onto
+        1950.
+\end{itemize}
+
+\subsection{Code and outputs}
+\begin{itemize}
+  \item Analysis: \texttt{analysis.R} Section 44 (about 1.5 minutes with the surrogates). The
+        1\textdegree{} boxes and the surrogate results are cached in
+        \texttt{Data/era5\_sst\_NP\_1deg\_boxes\_1950\_2026.rds} and
+        \texttt{Data/H2\_test1\_lag\_acf\_surrogates.rds}.
+  \item Figures, all in \texttt{Figures/}:
+    \begin{itemize}
+      \item regions: \texttt{H2\_test1\_lag\_acf\_regions.png};
+      \item differences by box: \texttt{H2\_test1\_lag\_acf\_maps.png};
+      \item levels by era: \texttt{H2\_test1\_lag\_acf\_era\_maps.png}.
+    \end{itemize}
+  \item Tables, all in \texttt{Output/}:
+    \begin{itemize}
+      \item region curves with null ranges: \texttt{H2\_test1\_lag\_acf\_region\_curves.csv};
+      \item region tests, all base months and variants: \texttt{H2\_test1\_lag\_acf\_region\_tests.csv};
+      \item map summary: \texttt{H2\_test1\_lag\_acf\_map\_summary.csv};
+      \item per-box levels, differences, $p$ and $q$: \texttt{H2\_test1\_lag\_acf\_boxes.csv}.
+    \end{itemize}
+\end{itemize}
+
+\Needspace{12\baselineskip}
+\section{H3: More winter ocean memory from weaker heat-flux damping}
+
+\subsection{Physics}
+In the formula $r = \exp(-\lambda / \rho C_p H_{\mathrm{eff}})$, winter turbulent fluxes damp SST
+anomalies only because the air over them hasn't adjusted. When AL anomalies are large and
+basin-wide, air temperature and humidity anomalies spread over the same scale as the SST anomaly.
+The air--sea contrast then shrinks and $\lambda$ falls, which Newman et al.\ (2016) call ``reduced
+thermal damping'' (after Barsugli \& Battisti 1998). This gives a direct, shared AL $\rightarrow$
+memory link: high-AL-SD decades with big basin-wide winters damp more slowly. \Heff{} is the second
+lever: deeper winter mixing in deep-AL winters stores more heat for reemergence.
+
+\subsection{Support in the papers}
+\begin{itemize}
+  \item \textbf{Deser et al.\ (2003):} the formula, $\lambda \approx 15$--20\,W\,m$^{-2}$\,K$^{-1}$,
+        and the note that year-to-year changes in $\lambda$ and \Heff{} were not examined.
+  \item \textbf{Newman et al.\ (2016):} reduced thermal damping increases SST variability.
+  \item \textbf{Deser et al.\ (2004):} this damping may ``redden'' the North Pacific's response to
+        tropical forcing.
+\end{itemize}
+
+\Needspace{8\baselineskip}
+\subsection{Our evidence}
+\textbf{For:}
+\begin{itemize}
+  \item In MOM6, September--February surface damping weakened between the 2008 and 2025 windows:
+        GOA $-1.16 \rightarrow -0.11$, EBS $-1.44 \rightarrow -0.97$, mostly from turbulent fluxes.
+  \item In ERA5 over 1979--2025, the September--February turbulent response followed AL SD's U-shape
+        (EBS $r = 0.79$, $p = 0.03$; GOA $r = 0.69$, $p = 0.10$).
+\end{itemize}
+\lbl{Against:}
+\begin{itemize}
+  \item That ERA5 relation vanishes over 1950--2026 (GOA $-0.01$, EBS 0.20), either because it isn't
+        stationary or because pre-satellite ERA5 is unreliable here.
+  \item The direct heat-flux damping test (test~1) found no relation to AL SD, though the regional
+        average was unidentifiable in the GOA.
+  \item For the reemergence half: MLD AR(1) shows no trend and no AL link, MOM6's entrainment term
+        weakened as persistence rose, and the slab-ocean CESM1 has almost no memory.
+  \item However, we tested the wrong MLD quantity. Deser et al.\ (2003) say what matters is \Heff{}
+        (the mean depth of the deep winter mixed layer) and how well the summer thermocline isolates
+        stored heat. Neither has been tested.
+\end{itemize}
+
+\subsection{Nonstationarity}
+Winter mixed layers shoaling under warming would lower \Heff, which works against H3. So H3 explains
+the covariation with AL SD better than the recent extra rise.
+
+\subsection{Tests}
+\begin{enumerate}
+  \item \textbf{Predicted $r$ per window.} Compute $\lambda$ from lagged covariance of fluxes and
+        SST, using the basin-scale SST pattern rather than region averages (which were
+        unidentifiable). Compute \Heff{} from ORAS5 February--March MLD (1958--2026) and MOM6.
+        Predict $r$ from the formula and compare it with the observed rolling AR(1) against
+        surrogates.
+  \item \textbf{Damping by scale.} H3 predicts weaker damping for basin-wide anomalies and in
+        high-AL-SD windows.
+  \item \textbf{Model experiment.} Run the laptop-scale MOM6 single-column model with ERA5 forcing,
+        then with climatological air temperature and humidity (which restores strong damping). If
+        the persistence rise disappears, damping is the lever.
+\end{enumerate}
+
+\section{Ranked below these three}
+\begin{itemize}
+  \item \textbf{Ocean gyre and Rossby-wave memory:} AR(1) fell in the Kuroshio--Oyashio band where
+        this process dominates, the MOM6 advection/entrainment residual weakened, and the EBS shelf
+        has no such dynamics. Coastal waves from ENSO only reach about 50\,km offshore (Newman et
+        al.\ 2016).
+  \item \textbf{MLD AR(1) as the pathway:} dropped, though \Heff{} carries on inside H3.
+  \item \textbf{Month-to-month AL persistence:} ruled out in Section~37.
+  \item \textbf{Chance:} 15-year windows give only about 4--5 independent values, and Fig.~4 passes
+        the permutation test only in the EBS ($p = 0.027$; GOA 0.16). Still, the observed AR(1)
+        swings exceed a stationary null (GOA about 2\%, EBS about 0.2\%) and every CMIP6 model, so
+        something does need explaining.
+\end{itemize}
+
+\section{Are the hypotheses mutually exclusive?}
+
+Mostly not. H1 changes forcing memory, H2 changes summer ocean memory and H3 changes winter ocean
+memory, so they can add up and reinforce each other. H1's basin-scale anomalies are exactly the ones
+H3 says damp slowly, and they give H2's feedback a larger starting anomaly. The only direct
+competition is over how memory crosses summer: H2 at the surface vs reemergence in H3, which test~1
+under H2 settles.
+
+A combined story fits the data well. H1 (and possibly H3) produce the AL SD--AR(1) covariation in
+every era. H2, which depends on warming, raises how much AR(1) a given AL SD produces, explaining the
+higher recent peak and the EBS break near 2000.
+
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}X
+                             >{\raggedright\arraybackslash}p{0.17\linewidth}
+                             >{\raggedright\arraybackslash}p{0.17\linewidth}
+                             >{\raggedright\arraybackslash}p{0.19\linewidth}}
+\toprule
+\textbf{Diagnostic} & \textbf{H1 forcing memory} & \textbf{H2 summer cloud feedback} &
+  \textbf{H3 weaker winter damping} \\
+\midrule
+Winter-to-winter autocorrelation of the forcing & rises & no change & no change \\
+AR(1) after removing the ENSO-forced part & rise mostly gone & rise stays & rise stays \\
+March-based lag curve, summer minimum & unchanged & fills in & unchanged; winter rebound rises \\
+Summer cloud and shortwave response per \textdegree C & no change & stronger & no change \\
+Winter damping in high-AL-SD windows & no change & no change & weaker \\
+Pacific pacemaker ensemble reproduces the rise & yes & no & no \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\section{Suggested order}
+\begin{enumerate}
+  \item The seasonal lag curves (H2 test~1; done) and the ENSO-extended AR(1) (H1 test~1), both
+        quick with data in hand.
+  \item The predicted-$r$ test for H3.
+  \item The downloads: satellite clouds and CERES for H2 test~2 (in place of the planned ERA5 low
+        cloud), ERA5 wind stress as a sequential CDS request, and the pacemaker ensembles.
+\end{enumerate}
+
+\section{References}
+{\small
+\begin{itemize}[label={}, leftmargin=1.5em, itemindent=-1.5em]
+  \item Amaya, D. J., A. J. Miller, S.-P. Xie, and Y. Kosaka, 2020: Physical drivers of the summer
+        2019 North Pacific marine heatwave. \emph{Nat. Commun.}, \textbf{11}, 1903.
+  \item Andersen, H., J. Cermak, L. Zipfel, and T. A. Myers, 2022: Attribution of observed recent
+        decrease in low clouds over the northeastern Pacific to cloud-controlling factors.
+        \emph{Geophys. Res. Lett.}, \textbf{49}, e2021GL096498.
+  \item Barsugli, J. J., and D. S. Battisti, 1998: The basic effects of atmosphere--ocean thermal
+        coupling on midlatitude variability. \emph{J. Atmos. Sci.}, \textbf{55}, 477--493.
+  \item Boulton, C. A., and T. M. Lenton, 2015: Slowing down of North Pacific climate variability
+        and its implications for abrupt ecosystem change. \emph{Proc. Natl. Acad. Sci. USA},
+        \textbf{112}, 11496--11501.
+  \item Cai, W., and Coauthors, 2023: Anthropogenic impacts on twentieth-century ENSO variability
+        changes. \emph{Nat. Rev. Earth Environ.}, \textbf{4}, 407--418.
+  \item Capotondi, A., M. Newman, T. Xu, and E. Di Lorenzo, 2022: An optimal precursor of northeast
+        Pacific marine heatwaves and central Pacific El Niño events. \emph{Geophys. Res. Lett.},
+        \textbf{49}, e2021GL097350.
+  \item Chen, J., J.-Y. Yu, C. Wang, J. Liu, X. Wang, S. Chen, L. Zhang, and Z. He, 2025: ENSO's
+        changing grip on Bering Sea ice: The emerging control of the North Pacific meridional mode.
+        \emph{Sci. Adv.}, \textbf{11}, eady2329.
+  \item Deser, C., M. A. Alexander, and M. S. Timlin, 2003: Understanding the persistence of sea
+        surface temperature anomalies in midlatitudes. \emph{J. Climate}, \textbf{16}, 57--72.
+  \item Deser, C., A. S. Phillips, and J. W. Hurrell, 2004: Pacific interdecadal climate
+        variability: Linkages between the tropics and the North Pacific during boreal winter since
+        1900. \emph{J. Climate}, \textbf{17}, 3109--3124.
+  \item Deser, C., M. A. Alexander, S.-P. Xie, and A. S. Phillips, 2010: Sea surface temperature
+        variability: Patterns and mechanisms. \emph{Annu. Rev. Mar. Sci.}, \textbf{2}, 115--143.
+  \item Di Lorenzo, E., and N. Mantua, 2016: Multi-year persistence of the 2014/15 North Pacific
+        marine heatwave. \emph{Nat. Clim. Change}, \textbf{6}, 1042--1047.
+  \item Dow, W. J., C. M. McKenna, M. M. Joshi, A. T. Blaker, R. Rigby, and A. C. Maycock, 2024:
+        Sustained intensification of the Aleutian Low induces weak tropical Pacific sea surface
+        warming. \emph{Weather Clim. Dyn.}, \textbf{5}, 357--367.
+  \item Geng, T., F. Jia, W. Cai, L. Wu, B. Gan, Z. Jing, S. Li, and M. J. McPhaden, 2023: Increased
+        occurrences of consecutive La Niña events under global warming. \emph{Nature}, \textbf{619},
+        774--781.
+  \item Gryspeerdt, E., and Coauthors, 2022: The impact of sampling strategy on the cloud droplet
+        number concentration estimated from satellite data. \emph{Atmos. Meas. Tech.}, \textbf{15},
+        3875--3892.
+  \item Joh, Y., and E. Di Lorenzo, 2017: Increasing coupling between NPGO and PDO leads to
+        prolonged marine heatwaves in the Northeast Pacific. \emph{Geophys. Res. Lett.},
+        \textbf{44}, 11663--11671.
+  \item Klavans, J. M., P. N. DiNezio, A. C. Clement, C. Deser, T. M. Shanahan, and M. A. Cane,
+        2025: Human emissions drive recent trends in North Pacific climate variations.
+        \emph{Nature}, \textbf{644}, 684--692.
+  \item Larson, S. M., Y. Okumura, K. Bellomo, and M. L. Breeden, 2022: Destructive interference of
+        ENSO on North Pacific SST and North American precipitation associated with Aleutian low
+        variability. \emph{J. Climate}, \textbf{35}, 3567--3585.
+  \item Liguori, G., and E. Di Lorenzo, 2018: Meridional modes and increasing Pacific decadal
+        variability under anthropogenic forcing. \emph{Geophys. Res. Lett.}, \textbf{45}, 983--991.
+  \item Litzow, M. A., and Coauthors, 2020: The changing physical and ecological meanings of North
+        Pacific Ocean climate indices. \emph{Proc. Natl. Acad. Sci. USA}, \textbf{117}, 7665--7671.
+  \item Livezey, R. E., and W. Y. Chen, 1983: Statistical field significance and its determination
+        by Monte Carlo techniques. \emph{Mon. Wea. Rev.}, \textbf{111}, 46--59.
+  \item Loeb, N. G., and Coauthors, 2018: Clouds and the Earth's Radiant Energy System (CERES)
+        Energy Balanced and Filled (EBAF) top-of-atmosphere (TOA) edition-4.0 data product.
+        \emph{J. Climate}, \textbf{31}, 895--918.
+  \item Long, Y., X. Guo, N. J. Holbrook, Y. Yan, Z. Liu, and X.-H. Zhu, 2025: Importance of ocean
+        dynamics in the onset and persistence of the 2013--15 and 2019--20 northeast Pacific marine
+        heatwaves. \emph{Nat. Commun.}, \textbf{16}, 9935.
+  \item Newman, M., and Coauthors, 2016: The Pacific decadal oscillation, revisited.
+        \emph{J. Climate}, \textbf{29}, 4399--4427.
+  \item Penland, C., and L. Matrosova, 1994: A balance condition for stochastic numerical models
+        with application to the El Niño--Southern Oscillation. \emph{J. Climate}, \textbf{7},
+        1352--1372.
+  \item Penland, C., and P. D. Sardeshmukh, 1995: The optimal growth of tropical sea surface
+        temperature anomalies. \emph{J. Climate}, \textbf{8}, 1999--2024.
+  \item Prichard, D., and J. Theiler, 1994: Generating surrogate data for time series with several
+        simultaneously measured variables. \emph{Phys. Rev. Lett.}, \textbf{73}, 951--954.
+  \item von Salzen, K., A. Akingunola, J. N. S. Cole, R. A. R. Digby, S. J. Doherty,
+        L. Fraser-Leach, E. Gryspeerdt, M. Sigmond, and R. Wood, 2025: Reduced aerosol pollution
+        diminished cloud reflectivity over the North Atlantic and Northeast Pacific. \emph{Nat.
+        Commun.}, \textbf{16}, 9433.
+  \item Wang, B., and Coauthors, 2023: Understanding the recent increase in multiyear La Niñas.
+        \emph{Nat. Clim. Change}, \textbf{13}, 1075--1081.
+  \item Wang, H., and Coauthors, 2024: Atmosphere teleconnections from abatement of China aerosol
+        emissions exacerbate Northeast Pacific warm blob events. \emph{Proc. Natl. Acad. Sci. USA},
+        \textbf{121}, e2313797121.
+  \item Wills, R. C. J., Y. Dong, C. Proistosescu, K. C. Armour, and D. S. Battisti, 2022:
+        Systematic climate model biases in the large-scale patterns of recent sea-surface temperature
+        and sea-level pressure change. \emph{Geophys. Res. Lett.}, \textbf{49}, e2022GL100011.
+  \item Xing, C., S. Stevenson, E. Di Lorenzo, M. Newman, A. Capotondi, J. T. Fasullo, and N. Maher,
+        2025: Apparent changes in Pacific decadal variability caused by anthropogenically induced
+        mean state modulations. \emph{Geophys. Res. Lett.}, \textbf{52}, e2025GL116499.
+  \item Xu, T., M. Newman, A. Capotondi, and E. Di Lorenzo, 2021: The continuum of northeast Pacific
+        marine heatwaves and their relationship to the tropical Pacific. \emph{Geophys. Res. Lett.},
+        \textbf{48}, e2020GL090661.
+  \item Xu, T., M. Newman, A. Capotondi, S. Stevenson, E. Di Lorenzo, and M. A. Alexander, 2022: An
+        increase in marine heatwaves without significant changes in surface ocean temperature
+        variability. \emph{Nat. Commun.}, \textbf{13}, 7396.
+  \item Xu, T., M. Newman, S.-I. Shin, A. Capotondi, D. J. Vimont, M. A. Alexander, and
+        E. Di Lorenzo, 2026: Persistent Northeast Pacific marine heatwaves are sensitive to the
+        seasonality of tropical and North Pacific dynamics. \emph{Commun. Earth Environ.}, \textbf{7},
+        528.
+  \item Zhao, Y., M. Newman, A. Capotondi, E. Di Lorenzo, and D. Sun, 2021: Removing the effects of
+        tropical dynamics from North Pacific climate variability. \emph{J. Climate}, \textbf{34},
+        9249--9265.
+  \item Zhao, Y., E. Di Lorenzo, M. Newman, A. Capotondi, and S. Stevenson, 2023: A Pacific tropical
+        decadal variability challenge for climate models. \emph{Geophys. Res. Lett.}, \textbf{50},
+        e2023GL104037.
+  \item Zuo, H., M. A. Balmaseda, S. Tietsche, K. Mogensen, and M. Mayer, 2019: The ECMWF operational
+        ensemble reanalysis--analysis system for ocean and sea ice: a description of the system and
+        assessment. \emph{Ocean Sci.}, \textbf{15}, 779--808.
+\end{itemize}
+}
+
+\end{document}
