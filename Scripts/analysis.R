@@ -12066,3 +12066,487 @@ p.s44.lev <- wrap_elements(full = s44.hdr3) /
 ggsave("./Figures/H2_test1_lag_acf_era_maps.png", plot = p.s44.lev,
        width = grl.width.full, height = 0.2 + 2 * (s44.map3.h + 0.55), dpi = 400, bg = "white")
 message("Saved: Figures/H2_test1_lag_acf_era_maps.png")
+
+# ============================================================
+# SECTION 45: H2 TEST 2 — CLOUD COUPLING WITH AEROSOL AND CIRCULATION CONTROLS
+# ============================================================
+# Prompt "# H2 test #2" (2026-12-05): test 2 of H2 in
+# Docs/Reset_AL_SD_AR1_hypotheses.pdf. H2: a warm winter SST anomaly thins
+# the following spring-summer low cloud, the extra sunlight keeps the anomaly
+# alive across summer, and this coupling strengthened as SST AR(1) rose.
+# Spring-summer cloud is regressed on the previous winter's SST, with
+# circulation and aerosol controls, and the question is whether the SST
+# coefficient rose across 15-winter windows.
+#  Responses, season means in year w:
+#    CERES EBAF Ed4.2.1 (downloads.R Section 18; Mar 2000 on, 1 deg): TOA SW
+#      cloud radiative effect (CRE; higher = less reflective cloud), surface
+#      SW CRE, all-sky net surface SW, and total cloud area (%);
+#    ERA5 net surface SW (ssr; model clouds, no aerosol-cloud effects), 1979
+#      on, for comparison;
+#    CLARA-A3 AVHRR cloud fraction, 1979 on, once downloads.R Section 20 has
+#      run (it needs the CDS licence accepted).
+#    Under H2 a warmer winter gives higher CRE and SW, and less cloud.
+#  Predictor: T, the Nov(w-1)-Mar(w) mean SST (ERA5), as Section 35.
+#  Controls, in the response's season:
+#    EIS, estimated inversion strength (Wood & Bretherton 2006), per 0.5-deg
+#      ocean point from ERA5 700 hPa temperature (downloads.R Section 19), 2 m
+#      air and dew-point temperature (NCAR GDEX copy, Section 14) and SLP;
+#    omega700, subsidence (ERA5, Section 19; positive = sinking);
+#    SLP, local sea-level pressure (ERA5), for the Aleutian Low route
+#      (Klavans et al. 2025);
+#    log Nd, MODIS droplet number, Apr-Aug, 2003-2022 only (von Salzen et
+#      al. 2025's archive, read in Section 43).
+#  EIS also carries part of H2 itself (a warm sea weakens the inversion,
+#  which thins the cloud), so a coefficient that shrinks when EIS enters is
+#  not only circulation. omega700 and SLP without EIS are run too.
+#  Seasons: Mar-Aug (main), Apr-Aug (no month shared with the winter),
+#  Jun-Aug (ice-free EBS). Regions: GOA, GOA south / north of 55N, EBS, with
+#  every gridded field averaged over the ERA5 0.25-deg ocean points in the
+#  polygon (cos-latitude weights; coarser grids weighted by the points they
+#  hold, as Section 43).
+# (a) Windows of 15 winters ending e (winters e-14..e, the windows of the
+#     Fig. 2 SST AR(1)): y ~ T (+ controls) with every series detrended
+#     within the window (the persistence factor rho, season SST ~ T, is
+#     stored with them as response "sst"). CERES windows end 2014-2025, windows with droplet
+#     number 2017-2022, ERA5 and CLARA windows 1993-2025.
+# (b) The whole period, after a linear detrend (and, as a check, a 10-year
+#     high-pass): y ~ T + T x (year / 10) (+ controls), for CERES 2000-2025
+#     and, with droplet number, 2003-2022; and the clean-air test
+#     y ~ T + log Nd + T x log Nd (+ controls), 2003-2022.
+# (c) Feedback strength: (a) and (b) are responses to last winter's SST, so
+#     they include how much of the winter anomaly survives into spring-summer
+#     (rho, also reported per window), which rises with AR(1) whatever the
+#     cause. The monthly lagged-covariance feedback lambda (Frankignoul et
+#     al. 1998; Park et al. 2005) divides that out; see (c) below.
+# p-values: Freedman-Lane permutation (9999): the model without the tested
+# term is fitted, its residuals are permuted among years and added back to
+# its fitted values, and the full model is refitted. For the rolling
+# coefficients the null is one coefficient for the whole period (fitted with a
+# linear trend): it gives p for their correlation with the window SST AR(1)
+# and for the change from the first to the last window. Permuting assumes
+# annual residuals close to white; their lag-1 r is reported.
+# Requires Sections 1 and 43.
+#
+# Output: ./Output/H2_test2_region_monthly_1950_2026.csv
+#         ./Output/H2_test2_region_seasonal.csv
+#         ./Output/H2_test2_window_coefficients.csv
+#         ./Output/H2_test2_window_vs_AR1.csv
+#         ./Output/H2_test2_period_tests.csv
+#         ./Output/H2_test2_feedback_lambda_windows.csv
+#         ./Output/H2_test2_feedback_lambda_vs_AR1.csv
+#         ./Figures/H2_test2_cloud_coupling.png
+s45.mon.cache <- "./Output/H2_test2_region_monthly_1950_2026.csv"
+s45.pl.file   <- "./Data/ERA5_NP_fields/era5_t_w_700hPa_45_66N_180_240E_1979_2025.nc"
+s45.ceres     <- "./Data/CERES/ceres_ebaf421_sw_45_70N_180_240E.rds"
+s45.clara     <- "./Data/CLARA_A3/clara_a3_cfc_45_66N_180_240E_1979_2025.rds"
+s45.regions   <- c("GOA", "GOA <55N", "GOA >=55N", "EBS")
+s45.B <- 9999L
+
+# ERA5 0.25-deg ocean points in the box holding both polygons (as Section 21)
+s45_ym <- function(nc) format(as.POSIXct(as.vector(ncvar_get(nc, "valid_time")), origin = "1970-01-01", tz = "UTC"), "%Y%m")
+s45_read <- function(f, v, lon.rng = c(182, 236), lat.rng = c(49, 66)) {   # points x months
+  nc  <- nc_open(f); on.exit(nc_close(nc))
+  lon <- to360(as.vector(ncvar_get(nc, "longitude"))); lat <- as.vector(ncvar_get(nc, "latitude"))
+  li  <- which(lon >= lon.rng[1] & lon <= lon.rng[2]); ai <- which(lat >= lat.rng[1] & lat <= lat.rng[2])
+  nd  <- length(nc$var[[v]]$dim)
+  x   <- ncvar_get(nc, v, start = c(min(li), min(ai), rep(1, nd - 2)),
+                   count = c(length(li), length(ai), rep(-1, nd - 2)), collapse_degen = FALSE)
+  g   <- expand.grid(lon = lon[li], lat = lat[ai])
+  list(lon = g$lon, lat = g$lat, ym = s45_ym(nc), x = matrix(x, nrow = nrow(g)))
+}
+
+if (file.exists(s45.mon.cache) && (!file.exists(s45.clara) || "cfc" %in% names(read.csv(s45.mon.cache, nrows = 1)))) {
+  message("Loading cached region series: ", s45.mon.cache)
+  s45.monthly <- read.csv(s45.mon.cache, check.names = FALSE)
+} else {
+  sst <- s45_read("./Data/era5_sst_NP_1950_2026.nc", "sst")
+  oc  <- !is.na(sst$x[, 1])
+  pts <- data.frame(lon = sst$lon[oc], lat = sst$lat[oc])
+  gm  <- inpoly_vec(pts$lon, pts$lat, goa.poly$lon, goa.poly$lat)
+  mk  <- list(GOA = gm, `GOA <55N` = gm & pts$lat < 55, `GOA >=55N` = gm & pts$lat >= 55,
+              EBS = inpoly_vec(pts$lon, pts$lat, ebs.poly$lon, ebs.poly$lat))
+  message("Section 45: ERA5 0.25-deg ocean points per region: ", paste(names(mk), sapply(mk, sum), collapse = ", "))
+  # Region means of a field on a regular grid (cells x months, cells lon
+  # fastest): each cell weighted by the cos-lat-weighted count of the ocean
+  # points nearest to it; cells with NA drop out month by month
+  s45_gridmean <- function(m, lon, lat) {
+    ci <- round((pts$lon - lon[1]) / (lon[2] - lon[1])) + 1
+    cj <- round((pts$lat - lat[1]) / (lat[2] - lat[1])) + 1
+    ok <- ci >= 1 & ci <= length(lon) & cj >= 1 & cj <= length(lat)
+    cell <- (cj - 1) * length(lon) + ci
+    sapply(mk, function(k) {
+      k <- k & ok
+      s <- tapply(cos(pts$lat[k] * pi / 180), cell[k], sum)
+      w <- numeric(nrow(m)); w[as.integer(names(s))] <- s
+      colSums(m * w, na.rm = TRUE) / colSums((!is.na(m)) * w)
+    })
+  }
+  s45_grid <- function(z) list(lon = sort(unique(z$lon)), lat = unique(z$lat))
+  s45_frame <- function(vals, ym, name) {
+    data.frame(region = rep(names(mk), each = length(ym)), ym = rep(ym, length(mk)),
+               var = name, value = as.vector(vals))
+  }
+  g25 <- function(z) { gr <- s45_grid(z); s45_gridmean(z$x, gr$lon, gr$lat) }
+  out <- list(s45_frame(g25(sst) - 273.15, sst$ym, "sst"))
+  rm(sst); gc()
+  # ERA5 net surface SW (J m-2 per day -> W m-2) and SLP (Pa -> hPa)
+  ssr <- lapply(c("1950_2025", "2026_update"), function(p) s45_read(sprintf("./Data/ERA5_NP_fields/era5_ssr_NP_%s.nc", p), "ssr"))
+  stopifnot(identical(ssr[[1]]$lon, ssr[[2]]$lon), identical(ssr[[1]]$lat, ssr[[2]]$lat))
+  ssr <- list(lon = ssr[[1]]$lon, lat = ssr[[1]]$lat, ym = c(ssr[[1]]$ym, ssr[[2]]$ym), x = cbind(ssr[[1]]$x, ssr[[2]]$x) / 86400)
+  out <- c(out, list(s45_frame(g25(ssr), ssr$ym, "sw.era5"))); rm(ssr)
+  slp <- s45_read("./Data/era5_slp_NP_1950_2026.nc", "msl"); slp$x <- slp$x / 100
+  out <- c(out, list(s45_frame(g25(slp), slp$ym, "slp")))
+  # 700 hPa temperature and omega
+  t7 <- s45_read(s45.pl.file, "t"); w7 <- s45_read(s45.pl.file, "w")
+  out <- c(out, list(s45_frame(g25(w7), w7$ym, "omega700")))
+  # EIS per 0.5-deg GDEX ocean point (Wood & Bretherton 2006, their eqs. 4-5;
+  # LCL from Lawrence 2005, 125 m per K of dew-point depression)
+  gd <- readRDS("./Data/ERA5_NP_fields/era5_gdex_GOA_EBS_monthly_1979_2025.rds")
+  stopifnot(identical(gd$ym, t7$ym))
+  key <- function(lon, lat) paste(round(lon, 2), round(lat, 2))
+  it  <- match(key(gd$lon, gd$lat), key(t7$lon, t7$lat)); is <- match(key(gd$lon, gd$lat), key(slp$lon, slp$lat))
+  stopifnot(!anyNA(it), !anyNA(is))
+  T0 <- gd$x$t2m; Td <- gd$x$d2m; T7 <- t7$x[it, ]; p0 <- slp$x[is, match(gd$ym, slp$ym)]
+  kap <- 287.04 / 1004.6; Tm <- (T0 + T7) / 2
+  es  <- 6.112 * exp(17.67 * (Tm - 273.15) / (Tm - 29.65)); qs <- 0.622 * es / (850 - es)
+  Gm  <- 9.81 / 1004.6 * (1 - (1 + 2.5e6 * qs / (287.04 * Tm)) / (1 + 2.5e6^2 * qs / (1004.6 * 461.5 * Tm^2)))
+  lts <- T7 * (1000 / 700)^kap - T0 * (1000 / p0)^kap
+  eis <- lts - Gm * (287.04 * Tm / 9.81 * log(p0 / 700) - 125 * (T0 - Td))
+  sea <- !is.na(gd$x$ci[, 1])                              # GDEX ice cover is defined over the ocean only
+  eis[!sea, ] <- NA; lts[!sea, ] <- NA
+  gg <- s45_grid(gd)
+  out <- c(out, list(s45_frame(s45_gridmean(eis, gg$lon, gg$lat), gd$ym, "eis"),
+                     s45_frame(s45_gridmean(lts, gg$lon, gg$lat), gd$ym, "lts")))
+  rm(t7, w7, slp, gd, T0, Td, T7, p0, Tm, es, qs, Gm, lts, eis); gc()
+  # CERES (1 deg, lon x lat x month)
+  ce <- readRDS(s45.ceres)
+  ce.vars <- c(cre.toa = "toa_cre_sw_mon", cre.sfc = "sfc_cre_net_sw_mon", sw.ceres = "sfc_net_sw_all_mon",
+               cld.ceres = "cldarea_total_daynight_mon")
+  for (nm in names(ce.vars))
+    out <- c(out, list(s45_frame(s45_gridmean(matrix(ce[[ce.vars[[nm]]]], ncol = length(ce$ym)), ce$lon, ce$lat),
+                                 ce$ym, nm)))
+  rm(ce)
+  # CLARA-A3 (when downloaded): every cfc variable
+  if (file.exists(s45.clara)) {
+    cl <- readRDS(s45.clara)
+    for (v in grep("^cfc", names(cl), value = TRUE))
+      out <- c(out, list(s45_frame(s45_gridmean(matrix(cl[[v]], ncol = length(cl$ym)), to360(cl$lon), cl$lat), cl$ym, v)))
+    rm(cl)
+  }
+  s45.monthly <- bind_rows(out) %>%
+    mutate(year = as.integer(substr(ym, 1, 4)), month = as.integer(substr(ym, 5, 6))) %>%
+    select(-ym) %>% pivot_wider(names_from = var, values_from = value) %>%
+    arrange(region, year, month) %>% as.data.frame()
+  write.csv(s45.monthly, s45.mon.cache, row.names = FALSE)
+  message("Saved: ", s45.mon.cache)
+  rm(out); gc()
+}
+
+# --- Season means per year --------------------------------------------------
+s45.seasons <- list(`Mar-Aug` = 3:8, `Apr-Aug` = 4:8, `Jun-Aug` = 6:8)
+s45.resp <- c(cre.toa = "CERES TOA SW CRE", cre.sfc = "CERES surface SW CRE",
+              sw.ceres = "CERES net surface SW", cld.ceres = "CERES cloud area",
+              sw.era5 = "ERA5 net surface SW")
+s45.cfc  <- grep("^cfc", names(s45.monthly), value = TRUE)
+if (length(s45.cfc)) s45.resp <- c(s45.resp, setNames(paste("CLARA-A3", s45.cfc), s45.cfc))
+s45.h2   <- ifelse(grepl("^(cld|cfc)", names(s45.resp)), -1, 1)      # sign H2 predicts
+names(s45.h2) <- names(s45.resp)
+s45.ctrl.vars <- c("eis", "lts", "omega700", "slp")
+s45.win <- s45.monthly %>%
+  filter(month %in% c(11, 12, 1:3)) %>%
+  mutate(year = ifelse(month >= 11, year + 1L, year)) %>%
+  group_by(region, year) %>% summarise(n = n(), T = mean(sst), .groups = "drop") %>%
+  filter(n == 5) %>% select(-n)
+s45.nd <- s43.monthly %>% filter(var == "Nd", region %in% s45.regions, month %in% 4:8) %>%
+  group_by(region, year) %>% summarise(lnd = log(mean(value)), .groups = "drop")
+s45.seas <- bind_rows(lapply(names(s45.seasons), function(s) {
+  mo <- s45.seasons[[s]]
+  s45.monthly %>% filter(month %in% mo) %>% group_by(region, year) %>%
+    summarise(across(all_of(c(names(s45.resp), s45.ctrl.vars, "sst")),
+                     ~ if (sum(!is.na(.x)) == length(mo)) mean(.x, na.rm = TRUE) else NA_real_),
+              .groups = "drop") %>%
+    mutate(season = s)
+})) %>%
+  inner_join(s45.win, by = c("region", "year")) %>%
+  left_join(s45.nd, by = c("region", "year")) %>%
+  arrange(season, region, year) %>% as.data.frame()
+write.csv(s45.seas, "./Output/H2_test2_region_seasonal.csv", row.names = FALSE)
+
+# Window SST AR(1), as Fig. 2 (complete Nov-Mar winters, detrended over the
+# record, 15-winter right-aligned windows); GOA and EBS should match Fig. 2
+s45.ar1 <- s45.win %>% group_by(region) %>% arrange(year, .by_group = TRUE) %>%
+  mutate(ar1 = roll_ar1_right(detrend_lin(T))) %>% ungroup() %>% select(region, end = year, ar1)
+if (exists("fig2.roll")) {
+  chk <- inner_join(s45.ar1, fig2.roll, by = c("region", end = "year")) %>% filter(!is.na(ar1.y))
+  message("Section 45 window AR(1) vs Fig. 2: max |diff| = ", signif(max(abs(chk$ar1.x - chk$ar1.y)), 3))
+}
+
+# --- Models ------------------------------------------------------------------
+s45.models <- list(sst = character(0), dyn = c("omega700", "slp"), circ = c("eis", "omega700", "slp"),
+                   nd = "lnd", full = c("eis", "omega700", "slp", "lnd"))
+s45.model.lab <- c(sst = "SST only", dyn = "+ omega700, SLP", circ = "+ EIS, omega700, SLP",
+                   nd = "+ droplet number", full = "+ EIS, omega700, SLP, droplet number")
+# Permutation index matrices (n x B), one per sample size, shared by all tests
+set.seed(45)
+s45.perm <- list()
+s45_perm <- function(n) {
+  k <- as.character(n)
+  if (is.null(s45.perm[[k]])) s45.perm[[k]] <<- replicate(s45.B, sample.int(n))
+  s45.perm[[k]]
+}
+# Freedman-Lane test of the last column of Xf (Xf = reduced design + tested column)
+s45_fl <- function(y, Xf) {
+  n <- length(y); p <- ncol(Xf)
+  XtXi <- solve(crossprod(Xf))
+  tval <- function(Y) {
+    C <- XtXi %*% crossprod(Xf, Y); R <- Y - Xf %*% C
+    C[p, ] / sqrt(colSums(R^2) / (n - p) * XtXi[p, p])
+  }
+  fr <- lm.fit(Xf[, -p, drop = FALSE], y)
+  t.obs <- tval(matrix(y))
+  t.null <- tval((y - fr$residuals) + matrix(fr$residuals[s45_perm(n)], n))
+  full <- lm.fit(Xf, y)
+  data.frame(estimate = full$coefficients[p], se = full$coefficients[p] / t.obs, t = t.obs,
+             p.ols = 2 * pt(-abs(t.obs), n - p), p.perm = (1 + sum(abs(t.null) >= abs(t.obs))) / (s45.B + 1),
+             n = n, resid.r1 = { r <- full$residuals; sum(r[-1] * r[-n]) / sum(r^2) })
+}
+s45_hp <- function(x, yr) x - fitted(loess(x ~ yr, span = min(1, 10 / length(yr)), degree = 1))
+
+# One region, response and season: the years from 1979 (ERA5 controls) with
+# every column the model needs
+s45_frame_of <- function(reg, v, s, ctrl) {
+  x <- s45.seas[s45.seas$region == reg & s45.seas$season == s & s45.seas$year >= 1979, ]
+  d <- data.frame(year = x$year, y = x[[v]], T = x$T, x[, s45.ctrl.vars], lnd = x$lnd)
+  d[complete.cases(d[, c("y", "T", ctrl)]), ]
+}
+
+# --- (a) Rolling windows -----------------------------------------------------
+# For window rows k of the full-period frame d, b_T = A[k, ] %*% y, with
+# A's row the T row of (X'X)^-1 X' for X = (1, year, T, controls) in the
+# window (equivalent to detrending every series within the window).
+s45_windows <- function(d, ctrl) {
+  ends <- d$year[d$year - 14 >= min(d$year)]
+  ends <- ends[sapply(ends, function(e) all((e - 14):e %in% d$year))]
+  if (!length(ends)) return(NULL)
+  A <- matrix(0, length(ends), nrow(d)); se <- numeric(length(ends))
+  for (i in seq_along(ends)) {
+    k <- which(d$year >= ends[i] - 14 & d$year <= ends[i])
+    X <- cbind(1, d$year[k] - mean(d$year[k]), d$T[k], as.matrix(d[k, ctrl, drop = FALSE]))
+    XtXi <- solve(crossprod(X)); A[i, k] <- (XtXi %*% t(X))[3, ]
+    r <- d$y[k] - X %*% (XtXi %*% crossprod(X, d$y[k]))
+    se[i] <- sqrt(sum(r^2) / (length(k) - ncol(X)) * XtXi[3, 3])
+  }
+  list(end = ends, A = A, b = as.vector(A %*% d$y), se = se)
+}
+s45.wcoef <- list(); s45.wtest <- list()
+for (reg in s45.regions) for (v in names(s45.resp)) for (s in names(s45.seasons)) for (m in names(s45.models)) {
+  ctrl <- s45.models[[m]]
+  d <- s45_frame_of(reg, v, s, ctrl)
+  w <- s45_windows(d, ctrl)
+  if (is.null(w)) next
+  key <- paste(reg, v, s, m, sep = "|")
+  ar <- s45.ar1$ar1[match(paste(reg, w$end), paste(s45.ar1$region, s45.ar1$end))]
+  s45.wcoef[[key]] <- data.frame(region = reg, response = v, season = s, model = m, end = w$end,
+                                 b = w$b, se = w$se, ar1 = ar)
+  if (length(w$end) < 3) next
+  # Null: one coefficient for the whole period, with a linear trend
+  X0 <- cbind(1, d$year, d$T, as.matrix(d[, ctrl, drop = FALSE]))
+  f0 <- lm.fit(X0, d$y)
+  Bn <- w$A %*% ((d$y - f0$residuals) + matrix(f0$residuals[s45_perm(nrow(d))], nrow(d)))
+  r.obs <- cor(w$b, ar); r.null <- cor(Bn, ar)[, 1]
+  dl.obs <- w$b[length(w$b)] - w$b[1]; dl.null <- Bn[nrow(Bn), ] - Bn[1, ]
+  s45.wtest[[key]] <- data.frame(region = reg, response = v, season = s, model = m,
+                                 windows = length(w$end), first.end = min(w$end), last.end = max(w$end),
+                                 b.first = w$b[1], b.last = w$b[length(w$b)], change = dl.obs,
+                                 p.change = (1 + sum(abs(dl.null) >= abs(dl.obs))) / (s45.B + 1),
+                                 r.ar1 = r.obs, p.r.ar1 = (1 + sum(abs(r.null) >= abs(r.obs))) / (s45.B + 1),
+                                 b.period = f0$coefficients[3],
+                                 resid.r1 = { r <- f0$residuals; sum(r[-1] * r[-length(r)]) / sum(r^2) })
+}
+s45.wcoef <- bind_rows(s45.wcoef); s45.wtest <- bind_rows(s45.wtest)
+# The persistence factor: the season's mean SST regressed on last winter's SST,
+# per window (so the coefficients above are about lambda x rho)
+s45.rho <- bind_rows(lapply(s45.regions, function(reg) bind_rows(lapply(names(s45.seasons), function(s) {
+  x <- s45.seas[s45.seas$region == reg & s45.seas$season == s & s45.seas$year >= 1979, ]
+  d <- data.frame(year = x$year, y = x$sst, T = x$T)
+  w <- s45_windows(d[complete.cases(d), ], character(0))
+  data.frame(region = reg, response = "sst", season = s, model = "sst", end = w$end, b = w$b, se = w$se,
+             ar1 = s45.ar1$ar1[match(paste(reg, w$end), paste(s45.ar1$region, s45.ar1$end))])
+}))))
+s45.wcoef <- bind_rows(s45.wcoef, s45.rho)
+write.csv(s45.wcoef, "./Output/H2_test2_window_coefficients.csv", row.names = FALSE)
+write.csv(s45.wtest, "./Output/H2_test2_window_vs_AR1.csv", row.names = FALSE)
+
+# --- (b) Whole-period tests ----------------------------------------------------
+s45.periods <- list(`2000-2025` = 2000:2025, `2003-2022` = 2003:2022, `1979-2025` = 1979:2025)
+s45.ptest <- list()
+# EIS itself as a response (models without EIS, term T only): does a warm
+# winter weaken the following spring-summer inversion, as H2's mechanism needs?
+for (reg in s45.regions) for (v in c(names(s45.resp), "eis")) for (s in names(s45.seasons)) for (pn in names(s45.periods))
+  for (flt in c("detrended", "high-pass 10 yr")) for (m in names(s45.models)) {
+  ctrl <- s45.models[[m]]
+  if (pn != "2003-2022" && "lnd" %in% ctrl) next
+  if (v == "eis" && "eis" %in% ctrl) next
+  d <- s45_frame_of(reg, v, s, ctrl); d <- d[d$year %in% s45.periods[[pn]], ]
+  if (nrow(d) != length(s45.periods[[pn]])) next               # whole periods only
+  for (cl in c("y", "T", ctrl))
+    d[[cl]] <- if (flt == "detrended") detrend_lin(d[[cl]]) else s45_hp(d[[cl]], d$year)
+  Z  <- as.matrix(d[, ctrl, drop = FALSE]); tdec <- (d$year - mean(d$year)) / 10
+  base <- cbind(1, Z)
+  tests <- list(T = cbind(base, d$T), `T x decade` = cbind(base, d$T, d$T * tdec))
+  if ("lnd" %in% ctrl) tests$`T x log Nd` <- cbind(base, d$T, d$T * (d$lnd - mean(d$lnd)))
+  if (v == "eis") tests <- tests["T"]
+  for (tn in names(tests))
+    s45.ptest[[paste(reg, v, s, pn, flt, m, tn, sep = "|")]] <-
+      cbind(data.frame(region = reg, response = v, season = s, period = pn, filter = flt, model = m, term = tn),
+            s45_fl(d$y, tests[[tn]]))
+}
+s45.ptest <- bind_rows(s45.ptest); rownames(s45.ptest) <- NULL
+write.csv(s45.ptest, "./Output/H2_test2_period_tests.csv", row.names = FALSE)
+
+# --- (c) Feedback strength without the persistence factor --------------------
+# The coefficients in (a) and (b) are responses to last winter's SST. They
+# equal the cloud response per K of the spring-summer SST times the share of
+# the winter anomaly that survives into spring and summer, and that share is
+# the persistence H2 is meant to explain (test 1: it rose). So they can rise
+# with AR(1) whatever raised the persistence. The feedback itself is
+# estimated from monthly anomalies by the lagged-covariance method
+# (Frankignoul et al. 1998; Park et al. 2005, J. Climate):
+#   lambda = cov(y(t), T(t - tau)) / cov(T(t), T(t - tau)),
+# months t in Apr-Aug (and Jun-Aug), SST tau = 1 or 2 months earlier (same
+# year), W m-2 per K of SST; positive = more sunlight over warmer water (H2).
+# Per 15-winter window, every calendar month's series is detrended within the
+# window. Null for the link with window SST AR(1): one lambda for the whole
+# period, y* = lambda * T(t) + residuals of whole years permuted among years.
+s45.fb.months <- list(`Apr-Aug` = 4:8, `Jun-Aug` = 6:8)
+s45_fb_prep <- function(reg, v) {
+  d <- s45.monthly[s45.monthly$region == reg & s45.monthly$year >= 1979, c("year", "month", "sst", v)]
+  yrs <- sort(unique(d$year))
+  Y <- T <- matrix(NA_real_, length(yrs), 12, dimnames = list(yrs, NULL))
+  Y[cbind(match(d$year, yrs), d$month)] <- d[[v]]; T[cbind(match(d$year, yrs), d$month)] <- d$sst
+  list(years = yrs, Y = Y, T = T)
+}
+s45_cal_detrend <- function(M, yrs) {                  # per calendar month, linear in year
+  X <- cbind(1, yrs - mean(yrs)); M - X %*% solve(crossprod(X), crossprod(X, M))
+}
+s45.fb <- list(); s45.fbtest <- list()
+for (reg in s45.regions) for (v in intersect(c("sw.ceres", "cre.toa", "cld.ceres", "sw.era5", s45.cfc), names(s45.resp)))
+  for (sn in names(s45.fb.months)) for (tau in 1:2) {
+  mo <- s45.fb.months[[sn]]; z <- s45_fb_prep(reg, v)
+  ok <- rowSums(is.na(z$Y[, mo, drop = FALSE])) == 0 & rowSums(is.na(z$T[, c(mo - tau, mo)])) == 0
+  yrs <- z$years[ok]; Y <- z$Y[ok, , drop = FALSE]; T <- z$T[ok, , drop = FALSE]
+  if (length(yrs) < 15 || any(diff(yrs) != 1)) next
+  ends <- yrs[yrs - 14 >= min(yrs)]
+  A <- matrix(0, length(ends), length(yrs) * length(mo))   # lambda_w = A[w, ] %*% vec(Y[, mo])
+  for (i in seq_along(ends)) {
+    k <- which(yrs >= ends[i] - 14 & yrs <= ends[i])
+    Tw <- s45_cal_detrend(T[k, , drop = FALSE], yrs[k])
+    D  <- sum(Tw[, mo] * Tw[, mo - tau])
+    a  <- matrix(0, length(yrs), length(mo)); a[k, ] <- Tw[, mo - tau] / D
+    A[i, ] <- as.vector(a)
+  }
+  Ya <- s45_cal_detrend(Y, yrs)[, mo, drop = FALSE]; Ta <- s45_cal_detrend(T, yrs)
+  lam.w <- as.vector(A %*% as.vector(Y[, mo]))
+  lam.all <- sum(Ya * Ta[, mo - tau]) / sum(Ta[, mo] * Ta[, mo - tau])
+  ar <- s45.ar1$ar1[match(paste(reg, ends), paste(s45.ar1$region, s45.ar1$end))]
+  key <- paste(reg, v, sn, tau, sep = "|")
+  s45.fb[[key]] <- data.frame(region = reg, response = v, months = sn, tau = tau, end = ends, lambda = lam.w, ar1 = ar)
+  if (length(ends) < 3) next
+  E <- Ya - lam.all * Ta[, mo, drop = FALSE]
+  P <- s45_perm(length(yrs))
+  Ys <- sapply(seq_len(s45.B), function(b) as.vector(lam.all * Ta[, mo, drop = FALSE] + E[P[, b], , drop = FALSE]))
+  Ln <- A %*% Ys
+  r.obs <- cor(lam.w, ar); r.null <- cor(Ln, ar)[, 1]
+  dl <- lam.w[length(lam.w)] - lam.w[1]; dl.null <- Ln[nrow(Ln), ] - Ln[1, ]
+  s45.fbtest[[key]] <- data.frame(region = reg, response = v, months = sn, tau = tau, windows = length(ends),
+                                  first.end = min(ends), lambda.period = lam.all,
+                                  lambda.first = lam.w[1], lambda.last = lam.w[length(lam.w)],
+                                  change = dl, p.change = (1 + sum(abs(dl.null) >= abs(dl))) / (s45.B + 1),
+                                  r.ar1 = r.obs, p.r.ar1 = (1 + sum(abs(r.null) >= abs(r.obs))) / (s45.B + 1))
+}
+s45.fb <- bind_rows(s45.fb); s45.fbtest <- bind_rows(s45.fbtest)
+write.csv(s45.fb, "./Output/H2_test2_feedback_lambda_windows.csv", row.names = FALSE)
+write.csv(s45.fbtest, "./Output/H2_test2_feedback_lambda_vs_AR1.csv", row.names = FALSE)
+
+# --- Console summary ---------------------------------------------------------
+s45_show <- function(x) print(as.data.frame(mutate(x, across(where(is.double), ~ signif(.x, 3)))), row.names = FALSE)
+message("Section 45 (b): Mar-Aug coupling to last winter's SST, whole period, detrended (per K; T x decade per K per decade)")
+s45_show(s45.ptest %>% filter(season == "Mar-Aug", filter == "detrended", response %in% c("cre.toa", "sw.ceres", "cld.ceres", "sw.era5"),
+                              period != "1979-2025" | response %in% c("sw.era5", s45.cfc)) %>%
+           select(region, response, period, model, term, estimate, se, p.ols, p.perm, resid.r1) %>%
+           arrange(response, region, period, term, model))
+message("Section 45 (a): rolling coefficients vs window SST AR(1), Mar-Aug")
+s45_show(s45.wtest %>% filter(season == "Mar-Aug") %>%
+           select(region, response, model, windows, first.end, b.first, b.last, change, p.change, r.ar1, p.r.ar1, resid.r1) %>%
+           arrange(response, region, model))
+message("Section 45 (c): monthly lagged-covariance feedback lambda (W m-2 K-1) vs window SST AR(1)")
+s45_show(s45.fbtest %>% filter(region %in% c("GOA", "EBS")) %>% arrange(response, region, months, tau))
+message("Section 45: persistence factor rho (Mar-Aug SST per K of last winter's SST), ERA5 windows")
+s45_show(s45.rho %>% filter(season == "Mar-Aug") %>% group_by(region) %>%
+           summarise(r.ar1 = cor(b, ar1), min.window.rho = b[end == 2005], late.rho = mean(b[end >= 2016]),
+                     rho.1993 = b[end == 1993], .groups = "drop"))
+message("Section 45: spring-summer EIS on last winter's SST (K per K), detrended")
+s45_show(s45.ptest %>% filter(response == "eis", filter == "detrended", model == "sst", period != "2003-2022") %>%
+           select(region, season, period, estimate, se, p.perm))
+
+# --- Figure: lagged response, feedback strength, and the controls --------------
+# (a) Mar-Aug net surface SW (ERA5, CERES) and CERES TOA SW CRE regressed on
+# last winter's SST, SST-only model, per 15-winter window, +/- 1 SE.
+# (b) The feedback itself: monthly lagged-covariance lambda, Apr-Aug, tau = 1.
+# Panel text: correlation with the window SST AR(1), permutation p.
+# (c) The CERES TOA SW CRE coefficient of (a) with each set of controls.
+s45.fig.reg <- c(GOA = "GOA", EBS = "EBS")
+s45.fig.src <- c(sw.era5 = "ERA5 net surface SW", sw.ceres = "CERES net surface SW", cre.toa = "CERES TOA SW CRE")
+s45.src.cols <- c("ERA5 net surface SW" = "grey60", "CERES net surface SW" = "black", "CERES TOA SW CRE" = "#CC79A7")
+s45_src <- function(d) d %>% filter(region %in% names(s45.fig.reg), response %in% names(s45.fig.src)) %>%
+  mutate(src = factor(s45.fig.src[response], s45.fig.src), region = factor(region, names(s45.fig.reg)))
+s45_rtxt <- function(d) d %>% filter(region %in% names(s45.fig.reg), response %in% c("sw.era5", "sw.ceres")) %>%
+  mutate(region = factor(region, names(s45.fig.reg)), response = factor(response, c("sw.era5", "sw.ceres"))) %>%
+  arrange(region, response) %>% group_by(region) %>%
+  summarise(lab = paste0("r with window SST AR(1), net surface SW:\n",
+                         paste(sprintf("%s %.2f (p = %.2f)", c(sw.era5 = "ERA5", sw.ceres = "CERES")[as.character(response)],
+                                       r.ar1, p.r.ar1), collapse = "; ")), .groups = "drop")
+s45.f1 <- s45_src(filter(s45.wcoef, season == "Mar-Aug", model == "sst"))
+s45.f1.txt <- s45_rtxt(filter(s45.wtest, season == "Mar-Aug", model == "sst"))
+s45.f2 <- s45_src(filter(s45.fb, months == "Apr-Aug", tau == 1)) %>% rename(b = lambda)
+s45.f2.txt <- s45_rtxt(filter(s45.fbtest, months == "Apr-Aug", tau == 1))
+s45.mod.show <- c(sst = "SST only", dyn = "+ omega700, SLP", circ = "+ EIS, omega700, SLP", nd = "+ droplet number")
+s45.mod.cols <- c("SST only" = "#CC79A7", "+ omega700, SLP" = "grey50", "+ EIS, omega700, SLP" = "#009E73",
+                  "+ droplet number" = "#D55E00")
+s45.f3 <- s45.wcoef %>% filter(season == "Mar-Aug", response == "cre.toa", model %in% names(s45.mod.show),
+                               region %in% names(s45.fig.reg)) %>%
+  mutate(mod = factor(s45.mod.show[model], s45.mod.show), region = factor(region, names(s45.fig.reg)))
+s45_zero <- function() geom_hline(yintercept = 0, colour = "grey75", linewidth = 0.25)
+s45_theme <- function(strips = TRUE) theme_grl() +
+  theme(legend.position = "bottom", legend.margin = margin(0, 0, 0, 0), legend.box.spacing = unit(0.5, "mm"),
+        legend.key.height = unit(3, "mm"), plot.tag = element_text(size = 8, face = "bold"),
+        plot.margin = margin(2, 4, 2, 2)) +
+  (if (strips) theme() else theme(strip.text = element_blank(), strip.background = element_blank()))
+s45_row <- function(d, txt, ylab, tag, strips, legend, ribbon = TRUE) {
+  ggplot(d, aes(end, b, colour = src, fill = src)) + s45_zero() +
+    (if (ribbon) geom_ribbon(aes(ymin = b - se, ymax = b + se), alpha = 0.12, colour = NA)) +
+    geom_line(linewidth = 0.45) + geom_point(size = 0.55) +
+    geom_text(data = txt, aes(x = -Inf, y = Inf, label = lab), hjust = -0.03, vjust = 1.2, size = 2.0,
+              lineheight = 0.95, colour = "black", inherit.aes = FALSE) +
+    facet_wrap(~ region, nrow = 1, scales = "free_y") +
+    scale_colour_manual(values = s45.src.cols, name = NULL, drop = FALSE) +
+    scale_fill_manual(values = s45.src.cols, name = NULL, drop = FALSE) +
+    scale_x_continuous(breaks = seq(1995, 2025, 5), limits = c(1993, 2025), expand = expansion(mult = 0.01)) +
+    scale_y_continuous(expand = expansion(mult = c(0.04, 0.3))) +
+    labs(x = NULL, y = ylab, tag = tag) + s45_theme(strips) +
+    (if (legend) theme() else theme(legend.position = "none"))
+}
+p.s45a <- s45_row(s45.f1, s45.f1.txt, expression(atop("Response to last winter's", "SST (W m"^-2*" K"^-1*")")), "(a)", TRUE, FALSE)
+p.s45b <- s45_row(s45.f2, s45.f2.txt, expression(atop("Feedback "*lambda*", Apr-Aug", "(W m"^-2*" K"^-1*")")), "(b)", FALSE, TRUE,
+                  ribbon = FALSE) + labs(x = "Last winter of 15-winter window")
+p.s45c <- ggplot(s45.f3, aes(end, b, colour = mod)) + s45_zero() +
+  geom_line(linewidth = 0.45) + geom_point(size = 0.55) +
+  facet_wrap(~ region, nrow = 1, scales = "free_y") +
+  scale_colour_manual(values = s45.mod.cols, name = NULL) +
+  scale_x_continuous(breaks = seq(2014, 2025, 2), expand = expansion(mult = 0.02)) +
+  labs(x = "Last winter of 15-winter window",
+       y = expression(atop("CERES TOA SW CRE response", "to last winter's SST (W m"^-2*" K"^-1*")")), tag = "(c)") +
+  s45_theme(FALSE)
+p.s45 <- p.s45a / p.s45b / p.s45c + plot_layout(heights = c(1, 1, 1))
+ggsave("./Figures/H2_test2_cloud_coupling.png", plot = p.s45, width = grl.width.full, height = 6.6, dpi = 300, bg = "white")
+message("Saved: Figures/H2_test2_cloud_coupling.png")

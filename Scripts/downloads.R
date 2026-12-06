@@ -40,6 +40,12 @@
 #  18. CERES EBAF Ed4.2.1 — monthly 1-deg surface and TOA shortwave and cloud
 #                        area, Mar 2000 on, cropped to 45-70N, 180-240E; needs a
 #                        NASA Earthdata login in ~/.netrc (analysis.R Section 43)
+#  19. ERA5 700 hPa      — monthly temperature and vertical velocity, 1979-2025,
+#                        45-66N, 180-240E, one CDS request (H2 cloud test, analysis.R
+#                        Section 45: inversion strength and subsidence)
+#  20. CLARA-A3 clouds   — AVHRR monthly cloud fraction, 1979-2025, 45-66N, 180-240E,
+#                        from the CDS; the account must accept the dataset licence first
+#                        (long record for analysis.R Section 45)
 #
 # Prerequisites:
 #   install.packages("ecmwfr")
@@ -1542,6 +1548,180 @@ if (!file.exists(ceres.out)) {
   message("CERES EBAF crop already present — skipping.")
 }
 
+# ============================================================
+# SECTION 19: ERA5 700 hPa TEMPERATURE AND VERTICAL VELOCITY — GOA/EBS BOX
+# ============================================================
+# Monthly means of air temperature and vertical velocity (omega, Pa s-1,
+# positive = sinking) at 700 hPa, Jan 1979 - Dec 2025, 45-66N, 180-240E,
+# 0.25 deg, for the H2 cloud test (analysis.R Section 45): estimated
+# inversion strength (EIS; Wood & Bretherton 2006) needs T700, and omega700
+# measures subsidence. One CDS request, sent only when no other request is
+# running (ECMWF disables accounts that submit in parallel;
+# forum.ecmwf.int/t/15481). The job URL is saved as soon as it is submitted;
+# a broken or timed-out transfer is fetched again from that job with
+# wf_transfer() (no new request), and a rerun does the same. ~100 MB.
+#
+# Output: ./Data/ERA5_NP_fields/era5_t_w_700hPa_45_66N_180_240E_1979_2025.nc
+# Skip logic: skipped if the file exists.
+
+pl.dir <- "./Data/ERA5_NP_fields"
+pl.out <- file.path(pl.dir, "era5_t_w_700hPa_45_66N_180_240E_1979_2025.nc")
+pl.job <- sub("\\.nc$", ".job", pl.out)
+if (file.exists(pl.out)) {
+  message("ERA5 700 hPa temperature and omega already present — skipping.")
+} else {
+  if (!file.exists(pl.job)) {
+    message(format(Sys.time(), "%Y-%m-%d %H:%M"), " requesting ERA5 700 hPa T and omega, 1979-2025...")
+    req <- wf_request(
+      request = list(
+        dataset_short_name = "reanalysis-era5-pressure-levels-monthly-means",
+        product_type       = "monthly_averaged_reanalysis",
+        variable           = c("temperature", "vertical_velocity"),
+        pressure_level     = "700",
+        year               = as.character(1979:2025),
+        month              = sprintf("%02d", 1:12),
+        time               = "00:00",
+        area               = c(66, -180, 45, -120),        # N, W, S, E
+        data_format        = "netcdf",
+        download_format    = "unarchived",
+        target             = basename(pl.out)),
+      transfer = FALSE, path = pl.dir)
+    writeLines(req$get_url(), pl.job)
+    message("  job: ", req$get_url())
+    tryCatch(req$transfer(time_out = 6 * 3600),          # polls this job only
+             error = function(e) message("  transfer failed: ", conditionMessage(e)))
+  }
+  if (!file.exists(pl.out)) {                            # fetch the saved job; never resubmit
+    for (k in 1:3) {
+      ok <- tryCatch({
+        wf_transfer(readLines(pl.job), path = pl.dir, filename = basename(pl.out), verbose = FALSE)
+        TRUE
+      }, error = function(e) { message("  fetch ", k, " failed: ", conditionMessage(e)); FALSE })
+      if (ok && file.exists(pl.out)) break
+      unlink(pl.out); Sys.sleep(300)
+    }
+  }
+  if (!file.exists(pl.out))
+    stop("ERA5 700 hPa: no file yet (job kept in ", pl.job, "; rerun to fetch it, not resubmit)")
+  try(wf_delete(readLines(pl.job), verbose = FALSE), silent = TRUE)
+  unlink(pl.job)
+  message("Done: ", pl.out)
+}
+
+# ============================================================
+# SECTION 20: CLARA-A3 AVHRR CLOUD FRACTION 1979-2025 — GOA/EBS BOX
+# ============================================================
+# Monthly mean cloud fraction from EUMETSAT CM SAF's CLARA-A3 AVHRR record
+# (Karlsson et al. 2023), via the CDS dataset "satellite-cloud-properties":
+# the thematic record (TCDR) for 1979-2020 and its interim extension (ICDR)
+# from 2021, cropped on the CDS to 45-66N, 180-240E. Both the cloud fraction
+# and the cloud top level products are asked for, and every variable whose
+# name starts with "cfc" (total, and low/middle/high where the product gives
+# them) is kept. For the long record in the H2 cloud test (analysis.R
+# Section 45), which otherwise starts with CERES in 2000.
+# The CDS account must first accept the dataset's licence, once, in a
+# browser: https://cds.climate.copernicus.eu/datasets/satellite-cloud-properties
+# (Download tab, "Licences"). Until then the CDS refuses the request (403,
+# "required licences not accepted"; seen 2026-12-05) and this section stops.
+# Requests go one at a time (forum.ecmwf.int/t/15481), one per period below;
+# each job URL is saved, and a broken transfer is fetched again from the job.
+#
+# Output: ./Data/CLARA_A3/clara_a3_cfc_45_66N_180_240E_1979_2025.rds --
+#         list(lon, lat, ym (YYYYMM), one lon x lat x month array per cfc
+#         variable, in percent)
+# Skip logic: periods already read (./Data/CLARA_A3/parts/) are skipped.
+
+clara.dir <- "./Data/CLARA_A3"
+clara.out <- file.path(clara.dir, "clara_a3_cfc_45_66N_180_240E_1979_2025.rds")
+clara.periods <- list(
+  tcdr_1979_1989 = list(type = "thematic_climate_data_record", years = 1979:1989),
+  tcdr_1990_1999 = list(type = "thematic_climate_data_record", years = 1990:1999),
+  tcdr_2000_2009 = list(type = "thematic_climate_data_record", years = 2000:2009),
+  tcdr_2010_2020 = list(type = "thematic_climate_data_record", years = 2010:2020),
+  icdr_2021_2025 = list(type = "interim_climate_data_record",  years = 2021:2025))
+dir.create(file.path(clara.dir, "parts"), recursive = TRUE, showWarnings = FALSE)
+if (file.exists(clara.out)) {
+  message("CLARA-A3 cloud fraction already present — skipping.")
+} else {
+  for (pn in names(clara.periods)) {
+    part.f <- file.path(clara.dir, "parts", paste0(pn, ".rds"))
+    if (file.exists(part.f)) next
+    zip.f <- file.path(clara.dir, paste0("clara_a3_", pn, ".zip"))
+    job.f <- file.path(clara.dir, "parts", paste0(pn, ".job"))
+    if (!file.exists(zip.f) && !file.exists(job.f)) {
+      message(format(Sys.time(), "%Y-%m-%d %H:%M"), " requesting CLARA-A3 ", pn, "...")
+      req <- wf_request(
+        request = list(
+          dataset_short_name       = "satellite-cloud-properties",
+          product_family           = "clara_a3",
+          origin                   = "eumetsat",
+          variable                 = c("cloud_fraction", "cloud_top_level"),
+          climate_data_record_type = clara.periods[[pn]]$type,
+          time_aggregation         = "monthly_mean",
+          year                     = as.character(clara.periods[[pn]]$years),
+          month                    = sprintf("%02d", 1:12),
+          day                      = "01",
+          area                     = c(66, -180, 45, -120),
+          target                   = basename(zip.f)),
+        transfer = FALSE, path = clara.dir)
+      writeLines(req$get_url(), job.f)
+      tryCatch(req$transfer(time_out = 6 * 3600),
+               error = function(e) message("  transfer failed: ", conditionMessage(e)))
+    }
+    if (!file.exists(zip.f) && file.exists(job.f)) {
+      for (k in 1:3) {
+        ok <- tryCatch({
+          wf_transfer(readLines(job.f), path = clara.dir, filename = basename(zip.f), verbose = FALSE)
+          TRUE
+        }, error = function(e) { message("  fetch ", k, " failed: ", conditionMessage(e)); FALSE })
+        if (ok && file.exists(zip.f)) break
+        unlink(zip.f); Sys.sleep(300)
+      }
+    }
+    if (!file.exists(zip.f))
+      stop("CLARA-A3 ", pn, ": no file (job kept in ", job.f, "; rerun to fetch it, not resubmit)")
+    tmp <- file.path(tempdir(), paste0("clara_", pn)); dir.create(tmp, showWarnings = FALSE)
+    files <- sort(unzip(zip.f, exdir = tmp))
+    files <- files[grepl("\\.nc$", files)]
+    rd <- lapply(files, function(f) {
+      nc <- ncdf4::nc_open(f); on.exit(ncdf4::nc_close(nc))
+      vv <- grep("^cfc", names(nc$var), value = TRUE)
+      if (!length(vv)) return(NULL)
+      tu <- strsplit(nc$dim$time$units, " since ")[[1]]
+      t0 <- as.POSIXct(substr(tu[2], 1, 19), tz = "UTC")
+      tt <- t0 + as.vector(ncdf4::ncvar_get(nc, "time")) * c(days = 86400, hours = 3600, seconds = 1)[[tu[1]]]
+      list(lon = as.vector(ncdf4::ncvar_get(nc, "lon")), lat = as.vector(ncdf4::ncvar_get(nc, "lat")),
+           ym = format(tt, "%Y%m")[1], x = lapply(setNames(vv, vv), function(v) ncdf4::ncvar_get(nc, v)))
+    })
+    rd <- Filter(Negate(is.null), rd)
+    if (!length(rd)) stop("CLARA-A3 ", pn, ": no cfc variables in ", basename(zip.f))
+    ym <- sort(unique(sapply(rd, `[[`, "ym")))
+    vn <- sort(unique(unlist(lapply(rd, function(z) names(z$x)))))
+    lon <- rd[[1]]$lon; lat <- rd[[1]]$lat
+    arr <- lapply(setNames(vn, vn), function(v) array(NA_real_, c(length(lon), length(lat), length(ym))))
+    for (z in rd) {
+      stopifnot(identical(z$lon, lon), identical(z$lat, lat))
+      for (v in names(z$x)) arr[[v]][, , match(z$ym, ym)] <- z$x[[v]]
+    }
+    saveRDS(c(list(lon = lon, lat = lat, ym = ym), arr), part.f)
+    unlink(c(tmp, zip.f), recursive = TRUE)
+    try(wf_delete(readLines(job.f), verbose = FALSE), silent = TRUE); unlink(job.f)
+    message(format(Sys.time(), "%Y-%m-%d %H:%M"), " CLARA-A3 ", pn, ": ", length(ym), " months; ",
+            paste(vn, collapse = ", "))
+  }
+  parts <- lapply(names(clara.periods), function(pn) readRDS(file.path(clara.dir, "parts", paste0(pn, ".rds"))))
+  vn <- Reduce(intersect, lapply(parts, function(p) setdiff(names(p), c("lon", "lat", "ym"))))
+  stopifnot(all(sapply(parts, function(p) identical(p$lon, parts[[1]]$lon) && identical(p$lat, parts[[1]]$lat))))
+  out <- list(lon = parts[[1]]$lon, lat = parts[[1]]$lat, ym = unlist(lapply(parts, `[[`, "ym")))
+  for (v in vn) {                                       # join the periods along the month dimension
+    a <- lapply(parts, `[[`, v)
+    out[[v]] <- array(unlist(a), c(dim(a[[1]])[1:2], sum(sapply(a, function(z) dim(z)[3]))))
+  }
+  stopifnot(!anyDuplicated(out$ym))
+  saveRDS(out, clara.out)
+  message("Done: ", clara.out, " (", length(out$ym), " months; ", paste(vn, collapse = ", "), ")")
+}
+
 message("All downloads complete.")
 message("2026 output files:")
 message("  SST: ./Data/era5_sst_NP_1950_2026.nc")
@@ -1560,4 +1740,6 @@ message("  MOM6 NEP bottom pH, bottom temperature, bathymetry: ./Data/MOM6_NEP/;
 message("  ORAS5 SSH 1958-2026 (1-deg Pacific boxes): ./Data/ORAS5/oras5_ssh_pacific_1deg_1958_2026.rds")
 message("  von Salzen et al. (2025) observations, 2003-2022 (T63): ./Data/vonSalzen2025/")
 message("  CERES EBAF Ed4.2.1 shortwave, 45-70N 180-240E: ./Data/CERES/ceres_ebaf421_sw_45_70N_180_240E.rds")
+message("  ERA5 700 hPa T and omega, 1979-2025: ./Data/ERA5_NP_fields/era5_t_w_700hPa_45_66N_180_240E_1979_2025.nc")
+message("  CLARA-A3 cloud fraction, 1979-2025: ./Data/CLARA_A3/clara_a3_cfc_45_66N_180_240E_1979_2025.rds")
 message("Update file paths in analysis scripts to use 2026 versions.")

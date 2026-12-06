@@ -39,3 +39,4 @@ CESM1_controls
 era5_sst_2deg_tropics_np_1950_2026.rds
 era5_sst_NP_1deg_boxes_1950_2026.rds
 H2_test1_lag_acf_surrogates.rds
+CLARA_A3

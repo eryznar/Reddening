@@ -41,8 +41,8 @@
   {\itshape Working note, 2 December 2026; updated 5 December 2026. Response to ``Reset -- AL SD
    link to SST AR(1)'' in \texttt{Docs/prompt\_file.md}. The hypotheses and the literature search
    used no new analyses; the two H1 test sections report \texttt{analysis.R} Sections 42A, 42B
-   and 42D, the H2 step-0 section reports Section 43, and the H2 test-1 section reports
-   Section 44.}
+   and 42D, the H2 step-0 section reports Section 43, the H2 test-1 section reports
+   Section 44, and the H2 test-2 section reports Section 45.}
 \end{center}
 
 \vspace{0.2em}
@@ -57,7 +57,8 @@ tests of H1 are in ``H1 test: forced trends and within-window detrending'' and `
 Pacific LIM with SST and sea surface height''. The H2 sections also draw on Klavans et al.\ (2025)
 and von Salzen et al.\ (2025), both read in full, and a first check of H2's cloud test is in ``H2
 test, step 0''. The seasonal lag-autocorrelation test of H2 is in ``H2 test 1: seasonal
-lag-autocorrelation curves''. Full citations are at the end.
+lag-autocorrelation curves'', and the cloud-coupling test in ``H2 test 2: cloud coupling with
+aerosol and circulation controls''. Full citations are at the end.
 
 \section{Why a link needs explaining at all}
 
@@ -780,7 +781,9 @@ the feedback then sustains.
         Within March--August the radiative term grew most, though MOM6's summer split between
         surface flux and residual is uncertain.
   \item In ERA5, the EBS March--August shortwave response to the previous winter's SST rose from
-        1.5 to 10.7\,W\,m$^{-2}$\,K$^{-1}$.
+        1.5 to 10.7\,W\,m$^{-2}$\,K$^{-1}$. \emph{Test~2 qualifies this: the measure rises with
+        persistence itself, CERES puts its size about 40\% lower, and in spring it is sea ice, not
+        cloud.}
   \item GOA DFA trend~1 pairs a positive spring--summer shortwave response with a negative longwave
         response. That is the signature of thinning cloud: the shortwave increase needs a cloud or
         ice change. This trend tracks SST AR(1) ($r = 0.79$).
@@ -835,7 +838,9 @@ conjecture, not a result of the paper; test~2 below includes a term for it.
         seasonal lag-autocorrelation curves''.}
   \item \textbf{Cloud coupling, with aerosol and circulation controls.} Revised on 4 December 2026
         after reading Klavans et al.\ (2025) and von Salzen et al.\ (2025); this replaces the
-        planned ERA5 low-cloud request.
+        planned ERA5 low-cloud request. \emph{Done with CERES, ERA5 and droplet number; the AVHRR
+        record awaits a CDS licence. See ``H2 test 2: cloud coupling with aerosol and circulation
+        controls''.}
     \begin{itemize}
       \item \emph{Data:} CERES EBAF reflected shortwave and cloud radiative effect at the top of
             the atmosphere and the surface (March 2000 on; Loeb et al.\ 2018); low cloud from MODIS
@@ -1307,6 +1312,307 @@ white boxes in the EBS are held at the freezing point under sea ice.\par}
     \end{itemize}
 \end{itemize}
 
+\section{H2 test 2: cloud coupling with aerosol and circulation controls}
+
+\textbf{Question.} After a warm winter, is the following spring--summer cloud over the GOA and EBS
+thinner? Does that coupling survive controls for aerosol and circulation? And did it strengthen as
+SST AR(1) rose? H2 needs a yes to all three. The test is run in \texttt{analysis.R} Section 45, with
+one new ERA5 download (\texttt{downloads.R} Section 19).
+
+\textbf{Short answer.}
+\begin{itemize}
+  \item \textbf{The coupling exists in the GOA.} After a warm winter, March--August cloud is
+        thinner. Per K of winter SST, CERES cloud area falls 1.25 percentage points, the top-of-atmosphere SW
+        cloud radiative effect (CRE) rises 3.2\,W\,m$^{-2}$ and net surface SW rises
+        3.7\,W\,m$^{-2}$ (2000--2025, $p \le 0.007$). Month to month the shortwave feedback is
+        about $+5$\,W\,m$^{-2}$ per K of SST. The two halves of the GOA give the same numbers.
+  \item \textbf{Neither aerosol nor the Aleutian Low explains it.} Adding droplet number, or
+        subsidence and sea-level pressure, leaves the coefficient unchanged. Adding inversion
+        strength removes it, but a warm winter itself weakens the following spring--summer
+        inversion ($-0.55$\,K per K, $p = 0.01$). That is H2's own route, not an outside
+        control.
+  \item \textbf{It did not strengthen.} No measure shows a rise:
+    \begin{itemize}
+      \item the SST $\times$ decade term is negative and not significant;
+      \item droplet number has no interaction with SST;
+      \item the monthly feedback in ERA5 was largest in the windows of the 2000s AR(1) minimum
+            (8--10\,W\,m$^{-2}$\,K$^{-1}$ in the GOA), not in the recent peak (5--7);
+      \item CERES, whose windows end 2014--2025, shows no rise either.
+    \end{itemize}
+  \item \textbf{The rise in the earlier measure is persistence counted twice.} The response to last winter's
+        SST does track AR(1) in ERA5 (GOA $r = 0.81$, $p = 0.10$), as Section 35 found for the
+        EBS. That measure is the feedback times the share of the winter anomaly that survives into
+        spring and summer. The share rose with AR(1) (GOA 0.44 to 0.97), and that rise is
+        persistence itself.
+  \item \textbf{In the EBS the spring shortwave response is sea ice, not cloud.} After a warm winter
+        CERES TOA SW CRE falls ($-2.4$\,W\,m$^{-2}$\,K$^{-1}$) and cloud area does not change. That
+        is what unchanged cloud over a darker, ice-free surface does. ERA5's EBS shortwave responses
+        are 1.6--1.8 times CERES's.
+  \item \textbf{Reading.} H2's cloud feedback is real in the GOA and amplifies persistence. But a
+        feedback of constant strength cannot explain why persistence rose. Test~1's summer fill-in
+        needs another cause, unless an observed cloud record before 2000 contradicts ERA5 over the
+        2000s minimum. The AVHRR record (CLARA-A3) is waiting on a CDS licence.
+\end{itemize}
+
+\subsection{Methods}
+\begin{itemize}
+  \item \textbf{Responses:}
+    \begin{itemize}
+      \item CERES EBAF Ed4.2.1 monthly, March 2000 on (\texttt{downloads.R} Section 18): TOA SW CRE
+            (higher means less reflective cloud), surface SW CRE, all-sky net surface SW and total
+            cloud area;
+      \item ERA5 net surface SW (\texttt{ssr}), 1979 on, for the windows before CERES. Its clouds
+            are modelled and it has no aerosol--cloud effects.
+    \end{itemize}
+        Season means of year $w$: March--August (main), April--August (no month shared with the
+        winter) and June--August (ice-free EBS).
+  \item \textbf{Predictor:} $T$, the November--March mean SST of winter $w$ (ERA5), as in
+        Section 35.
+  \item \textbf{Controls,} in the response's season:
+    \begin{itemize}
+      \item estimated inversion strength (EIS; Wood and Bretherton 2006), per 0.5\textdegree{}
+            ocean point. It is computed from ERA5 700\,hPa temperature (\texttt{downloads.R}
+            Section 19, new), 2\,m air and dew-point temperature, and SLP, with the lifting
+            condensation level from Lawrence (2005);
+      \item $\omega_{700}$, subsidence at 700\,hPa (Section 19);
+      \item local sea-level pressure, for the Aleutian Low route of Klavans et al.\ (2025);
+      \item log of April--August MODIS droplet number, 2003--2022 (step 0's archive).
+    \end{itemize}
+  \item \textbf{Regions:} the GOA, its halves either side of 55\textdegree N, and the EBS. Every
+        field is averaged over the ERA5 0.25\textdegree{} ocean points in the polygon.
+  \item \textbf{(a) Windows:} 15 winters ending $e$, the windows of the Fig.~2 AR(1). Every series
+        is detrended within the window, then $y \sim T$ (+ controls). CERES windows end 2014--2025,
+        windows with droplet number 2017--2022, and ERA5 windows 1993--2025.
+  \item \textbf{(b) Whole period:} linearly detrended, with a 10-year high-pass as a check. The
+        change test is $y \sim T + T \times (\text{year}/10)$ (+ controls), over 2000--2025 and
+        2003--2022. The clean-air test is $y \sim T + \log N_d + T \times \log N_d$ (+ controls),
+        over 2003--2022.
+  \item \textbf{(c) Feedback strength:} the monthly lagged covariance (Frankignoul et al.\ 1998;
+        Park et al.\ 2005),
+        $\lambda = \mathrm{cov}(y(t), T(t-\tau)) / \mathrm{cov}(T(t), T(t-\tau))$, for months
+        April--August, with SST leading by $\tau = 1$ or 2 months. Each calendar month is
+        detrended within each window. Unlike (a), this divides out how long the SST anomaly
+        itself lasts. The persistence factor $\rho$ (March--August SST regressed on $T$) is
+        reported per window.
+  \item \textbf{$p$-values:} Freedman--Lane permutation (Freedman and Lane 1983; 9,999). The model
+        without the tested term is fitted, its residuals are permuted among years, and the full
+        model is refitted. For the window series the null is one coefficient for the whole period.
+        It gives $p$ for the correlation with window SST AR(1) and for the change from the first
+        window to the last. The annual residuals have lag-1 autocorrelations mostly near zero
+        (range $-0.56$ to 0.34).
+\end{itemize}
+
+\Needspace{19\baselineskip}
+\subsection{Results}
+\lbl{1. Response to last winter's SST, March--August, per K ($p$ in brackets).}
+\begin{center}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}l c c c c c}
+\toprule
+& \multicolumn{3}{c}{\textbf{2000--2025}} & \multicolumn{2}{c}{\textbf{2003--2022}} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-6}
+\textbf{Region, response} & \textbf{SST only} & \textbf{\shortstack{+ $\omega_{700}$,\\SLP}} &
+  \textbf{\shortstack{+ EIS, $\omega_{700}$,\\SLP}} & \textbf{SST only} & \textbf{\shortstack{+ droplet\\number}} \\
+\midrule
+GOA cloud area (\% points) & $-1.25$ (0.007) & $-1.28$ (0.005) & $+0.30$ (0.52) & $-1.46$ (0.005) & $-1.58$ (0.004) \\
+GOA TOA CRE & $+3.24$ (0.003) & $+3.27$ (0.003) & $-0.19$ (0.86) & $+3.43$ (0.005) & $+3.78$ (0.004) \\
+GOA net surface SW & $+3.67$ (0.004) & $+3.69$ (0.003) & $-1.18$ (0.26) & $+3.99$ (0.007) & $+3.98$ (0.013) \\
+GOA $<$55\textdegree N, TOA CRE & $+3.00$ (0.004) & $+3.16$ (0.002) & $+0.37$ (0.73) & $+3.29$ (0.003) & $+3.54$ (0.003) \\
+GOA $\ge$55\textdegree N, TOA CRE & $+3.11$ (0.018) & $+3.16$ (0.011) & $-1.07$ (0.48) & $+2.97$ (0.055) & $+3.51$ (0.031) \\
+GOA net surface SW, ERA5 & $+3.15$ (0.039) & $+3.19$ (0.032) & $-2.49$ (0.11) & $+3.22$ (0.066) & $+3.89$ (0.037) \\
+\midrule
+EBS cloud area (\% points) & $+0.11$ (0.85) & $+0.03$ (0.96) & $+1.12$ (0.085) & $+0.06$ (0.91) & $+0.04$ (0.94) \\
+EBS TOA CRE & $-2.39$ (0.028) & $-2.41$ (0.016) & $-2.91$ (0.028) & $-2.72$ (0.005) & $-2.47$ (0.015) \\
+EBS net surface SW & $+4.94$ (0.009) & $+4.87$ (0.013) & $-0.12$ (0.94) & $+6.46$ (0.001) & $+5.53$ (0.002) \\
+EBS net surface SW, ERA5 & $+8.15$ (0.002) & $+8.31$ (0.003) & $+0.83$ (0.67) & $+10.68$ ($<$0.001) & $+10.25$ ($<$0.001) \\
+\bottomrule
+\end{tabular*}
+\end{center}
+CERES unless marked; W\,m$^{-2}$ per K of winter SST, all series detrended. TOA CRE: TOA SW cloud
+radiative effect. Under H2 a warm winter
+gives less cloud (negative) and more shortwave (positive). EIS itself falls after a warm winter: by
+0.55\,K per K in the GOA ($p = 0.01$; 0.54 over 1979--2025, $p = 0.002$) and 0.94 in the EBS
+($p = 0.001$). The GOA results hold for April--August and June--August and with a 10-year high-pass
+(TOA SW CRE $+3.4$, $p = 0.01$).
+
+\Needspace{16\baselineskip}
+\lbl{2. Did the coupling strengthen? ($p$ in brackets)}
+\begin{center}
+\footnotesize
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}l c c c c c}
+\toprule
+& \multicolumn{3}{c}{\textbf{SST $\times$ decade}} & \textbf{SST $\times$ log $N_d$} &
+  \textbf{\shortstack{Window\\coefficient}} \\
+\cmidrule(lr){2-4}
+\textbf{Region, response} & \textbf{\shortstack{2000--25,\\SST only}} &
+  \textbf{\shortstack{2000--25, +\\$\omega_{700}$, SLP}} & \textbf{\shortstack{2003--22, +\\droplet number}} &
+  \textbf{2003--22} & \textbf{\shortstack{$r$ with\\AR(1)}} \\
+\midrule
+GOA cloud area & $+0.47$ (0.48) & $+0.52$ (0.40) & $+1.14$ (0.14) & $+6.7$ (0.55) & $+0.14$ (0.85) \\
+GOA TOA SW CRE & $-0.88$ (0.55) & $-0.59$ (0.69) & $-1.50$ (0.41) & $+6.5$ (0.80) & $-0.14$ (0.86) \\
+GOA net surface SW & $-0.55$ (0.76) & $+0.04$ (0.98) & $-1.43$ (0.52) & $-0.5$ (0.99) & $+0.24$ (0.75) \\
+GOA $<$55\textdegree N TOA SW CRE & $-1.06$ (0.44) & $-0.67$ (0.64) & $-2.01$ (0.22) & $+4.4$ (0.87) & $+0.06$ (0.92) \\
+EBS net surface SW & $+2.10$ (0.41) & $+3.01$ (0.24) & $-4.74$ (0.049) & $+27.1$ (0.31) & $+0.50$ (0.52) \\
+\bottomrule
+\end{tabular*}
+\end{center}
+CERES, March--August. SST $\times$ decade is the change in the per-K response per decade, signed as
+in Table~1, so under H2 it is negative for cloud and positive for shortwave. The window coefficient
+column correlates the 12 window coefficients (ending 2014--2025) with the window SST AR(1). With
+inversion strength and droplet number also included, the southern-GOA SW interaction with droplet
+number reaches $p = 0.06$; in no other model does it pass $p = 0.2$.
+
+\Needspace{18\baselineskip}
+\lbl{3. Feedback strength $\lambda$, April--August, SST leading by one month (W\,m$^{-2}$\,K$^{-1}$).}
+\begin{center}
+\footnotesize
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}l c c c c c}
+\toprule
+\textbf{Region, response} & \textbf{\shortstack{Whole\\period}} & \textbf{\shortstack{First\\window}} &
+  \textbf{\shortstack{Last window\\(2011--25)}} & \textbf{\shortstack{$r$ with AR(1),\\$\tau = 1$}} &
+  \textbf{\shortstack{$r$ with AR(1),\\$\tau = 2$}} \\
+\midrule
+GOA net surface SW, CERES & 5.40 & 6.57 & 4.97 & $-0.34$ (0.59) & $-0.03$ (0.97) \\
+GOA TOA SW CRE, CERES & 4.60 & 5.31 & 3.84 & $-0.57$ (0.24) & $-0.63$ (0.20) \\
+GOA cloud area, CERES (\% points) & $-1.62$ & $-2.05$ & $-1.40$ & $+0.38$ (0.56) & $+0.23$ (0.76) \\
+GOA net surface SW, ERA5 & 6.12 & 7.65 & 5.67 & $-0.69$ (0.23) & $-0.29$ (0.69) \\
+\midrule
+EBS net surface SW, CERES & 3.89 & 3.37 & 4.50 & $+0.70$ (0.33) & $+0.68$ (0.35) \\
+EBS TOA SW CRE, CERES & 0.14 & 0.10 & 0.84 & $-0.28$ (0.78) & $-0.44$ (0.62) \\
+EBS net surface SW, ERA5 & 7.50 & 5.55 & 8.18 & $-0.50$ (0.34) & $+0.15$ (0.76) \\
+\bottomrule
+\end{tabular*}
+\end{center}
+The first window ends in 2014 for CERES (2000--2014) and in 1993 for ERA5 (1979--1993). In ERA5
+the GOA feedback was 7.7--9.8 in the windows ending 2002--2006, at the AR(1) minimum, and 5.0--7.2
+in those ending 2016--2025 (EBS: 8.1--11.6 against 6.4--8.2). In the overlapping windows ERA5 and
+CERES agree in the GOA (5.9 against 6.6 for the window ending 2014; 5.7 against 5.0 for 2025). In
+the EBS, ERA5 is 1.6--1.8 times CERES. The persistence factor $\rho$ is 0.44 in the GOA window ending
+2005 and averages 0.97 in windows ending 2016--2025 ($r = 0.76$ with window AR(1)); in the EBS it is
+0.23 and 1.13 ($r = 0.47$).
+
+\Needspace{14\baselineskip}
+\noindent\begin{minipage}{\linewidth}
+\textbf{4. The reading table for test 2, with the outcome.}
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.2}
+\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}p{0.27\linewidth}
+                             >{\raggedright\arraybackslash}p{0.2\linewidth}
+                             >{\raggedright\arraybackslash}X}
+\toprule
+\textbf{Outcome} & \textbf{Interpretation} & \textbf{Result} \\
+\midrule
+SST coefficient rises across windows, with droplet number included & H2 & No. Flat or falling in
+  CERES with every set of controls; the ERA5 feedback was largest at the 2000s minimum \\
+The rise disappears when droplet number is added & Aerosol confounding & No rise to remove;
+  droplet number leaves the coefficient unchanged (GOA 3.43 to 3.78) \\
+SST $\times$ droplet-number term significant & Falling aerosol strengthens the H2 feedback & No
+  ($p \ge 0.2$ but for one model in the southern GOA, $p = 0.06$) \\
+SST coefficient shrinks when inversion strength and pressure are added & Circulation change &
+  Subsidence and SLP change nothing. EIS removes the coefficient, but warm winters lower EIS: H2's
+  own route, not circulation \\
+\bottomrule
+\end{tabularx}
+\end{center}
+\end{minipage}
+
+\begin{figure}[!t]
+  \centering
+  \includegraphics[width=\linewidth]{../Figures/H2_test2_cloud_coupling.png}\par\vspace{3pt}
+{\small \textbf{Figure: H2 test 2.} (a) March--August net surface SW (ERA5 grey, CERES black) and
+CERES TOA SW cloud radiative effect (pink) regressed on the previous winter's (November--March)
+SST, per 15-winter window, $\pm 1$ SE, every series detrended within the window. (b) The feedback
+itself: monthly lagged-covariance $\lambda$, April--August, SST leading by one month. Panel text:
+correlation with the window SST AR(1) of Fig.~2, with Freedman--Lane permutation $p$ under one
+coefficient for the whole period. (c) The CERES TOA SW CRE coefficient of (a) with each set of
+controls; droplet number covers windows ending 2017--2022. Axes differ between panels.\par}
+\end{figure}
+
+\subsection{What this means for H2}
+\begin{itemize}
+  \item H2's mechanism operates in the GOA. Warmer water weakens the inversion, cloud thins and
+        about 5\,W\,m$^{-2}$ more sunlight per K reaches the sea. That opposes part of the summer
+        damping and helps an anomaly survive the summer. It is not an aerosol artefact: it is the
+        same north and south of 55\textdegree N and unchanged by droplet number. Nor is it the
+        Aleutian Low: subsidence and SLP don't touch it.
+  \item As the cause of the AR(1) rise, H2 fails this test. The feedback would have to strengthen,
+        and on the measure that separates feedback from persistence it did not. In ERA5 it was
+        stronger at the 2000s minimum than in the recent peak, and in CERES it is flat or falling
+        over 2014--2025.
+  \item Test~1's summer fill-in therefore needs another source of spring--summer memory. The
+        candidates are persistent forcing (H1, including the forcing of the 2014--16 and 2019--20
+        heatwaves) or more ocean memory (H3, mixed-layer changes). A constant cloud feedback
+        amplifies whatever persists.
+  \item The ``For'' evidence above should be read in this light. The EBS shortwave rise from 1.5 to
+        10.7\,W\,m$^{-2}$\,K$^{-1}$ (Section 35) is a response to last winter's SST, which rises
+        with persistence itself. Its size in ERA5 is too large: CERES gives 6.5 for 2003--2022,
+        where ERA5 gives 10.7. And in spring it is sea ice, not cloud. This makes test~3 (EBS split
+        by ice) more relevant.
+  \item Aerosol shows no sign of having changed the coupling, including south of 55\textdegree N,
+        where step 0 found the paper's aerosol signature. This agrees with step 0.
+\end{itemize}
+
+\subsection{Caveats}
+\begin{itemize}
+  \item CERES starts in 2000, so its 12 windows begin after the 2000s minimum (window AR(1) 0.2 in
+        the first, 0.5--0.8 later). The minimum itself rests on ERA5, whose clouds are modelled.
+        In the GOA, ERA5 and CERES agree where they overlap. The AVHRR record (CLARA-A3,
+        \texttt{downloads.R} Section 20) would test the minimum with observed cloud. The CDS refused
+        it on 5 December 2026 because the account has not accepted the dataset's licence.
+        Section 45 adds it automatically once the file exists.
+  \item $\lambda$ assumes the atmospheric forcing has no memory beyond $\tau$. Persistent cloud
+        forcing would inflate it. With $\tau = 2$ the GOA values are similar (TOA SW CRE 4.5
+        against 4.6).
+  \item Fifteen years per window gives window coefficients a standard error of
+        1--4\,W\,m$^{-2}$\,K$^{-1}$. In (a), the minimum windows' ERA5 coefficient (about
+        $0.3 \pm 3$) is too noisy to give the response per K of spring--summer SST by dividing by
+        $\rho$. That is why (c) is the feedback test.
+  \item EIS uses 2\,m air temperature, which follows SST, so part of EIS's response to winter SST is
+        built in. That is H2's mechanism, but it means the EIS model cannot separate a cloud
+        response to SST from a response to inversion strength.
+  \item Droplet number covers 2003--2022 only and comes on a 2.8\textdegree{} gap-filled grid (see
+        step 0).
+  \item Over the EBS in spring, TOA SW CRE includes cloud masking a changing ice surface. Cloud
+        area is the cleaner cloud measure there.
+\end{itemize}
+
+\subsection{Code and outputs}
+\begin{itemize}
+  \item Downloads:
+    \begin{itemize}
+      \item \texttt{downloads.R} Section 19: ERA5 monthly 700\,hPa temperature and vertical
+            velocity, 1979--2025, 45--66\textdegree N, 180--240\textdegree E (one CDS request,
+            done);
+      \item Section 20: CLARA-A3 AVHRR cloud fraction, 1979--2025, the same box (written but not
+            yet run; the CDS licence must be accepted once at
+            \href{https://cds.climate.copernicus.eu/datasets/satellite-cloud-properties}{the
+            dataset's page}).
+    \end{itemize}
+  \item Analysis: \texttt{analysis.R} Section 45 (needs Sections 1 and 43; under a minute).
+  \item Figure: \texttt{Figures/H2\_test2\_cloud\_coupling.png}.
+  \item Tables, all in \texttt{Output/}:
+    \begin{itemize}
+      \item region series, monthly and by season:
+        \begin{itemize}
+          \item \texttt{H2\_test2\_region\_monthly\_1950\_2026.csv};
+          \item \texttt{H2\_test2\_region\_seasonal.csv};
+        \end{itemize}
+      \item window coefficients, with $\rho$: \texttt{H2\_test2\_window\_coefficients.csv};
+      \item window tests: \texttt{H2\_test2\_window\_vs\_AR1.csv};
+      \item whole-period tests: \texttt{H2\_test2\_period\_tests.csv};
+      \item feedback $\lambda$, per window and against AR(1):
+        \begin{itemize}
+          \item \texttt{H2\_test2\_feedback\_lambda\_windows.csv};
+          \item \texttt{H2\_test2\_feedback\_lambda\_vs\_AR1.csv}.
+        \end{itemize}
+    \end{itemize}
+\end{itemize}
+
 \Needspace{12\baselineskip}
 \section{H3: More winter ocean memory from weaker heat-flux damping}
 
@@ -1421,7 +1727,8 @@ Pacific pacemaker ensemble reproduces the rise & yes & no & no \\
         quick with data in hand.
   \item The predicted-$r$ test for H3.
   \item The downloads: satellite clouds and CERES for H2 test~2 (in place of the planned ERA5 low
-        cloud), ERA5 wind stress as a sequential CDS request, and the pacemaker ensembles.
+        cloud; CERES and ERA5 700\,hPa done, the AVHRR record needs the CDS licence accepted), ERA5
+        wind stress as a sequential CDS request, and the pacemaker ensembles.
 \end{enumerate}
 
 \section{References}
@@ -1457,6 +1764,11 @@ Pacific pacemaker ensemble reproduces the rise & yes & no & no \\
   \item Dow, W. J., C. M. McKenna, M. M. Joshi, A. T. Blaker, R. Rigby, and A. C. Maycock, 2024:
         Sustained intensification of the Aleutian Low induces weak tropical Pacific sea surface
         warming. \emph{Weather Clim. Dyn.}, \textbf{5}, 357--367.
+  \item Frankignoul, C., A. Czaja, and B. L'Heveder, 1998: Air--sea feedback in the North Atlantic
+        and surface boundary conditions for ocean models. \emph{J. Climate}, \textbf{11},
+        2310--2324.
+  \item Freedman, D., and D. Lane, 1983: A nonstochastic interpretation of reported significance
+        levels. \emph{J. Bus. Econ. Stat.}, \textbf{1}, 292--298.
   \item Geng, T., F. Jia, W. Cai, L. Wu, B. Gan, Z. Jing, S. Li, and M. J. McPhaden, 2023: Increased
         occurrences of consecutive La Niña events under global warming. \emph{Nature}, \textbf{619},
         774--781.
@@ -1466,12 +1778,18 @@ Pacific pacemaker ensemble reproduces the rise & yes & no & no \\
   \item Joh, Y., and E. Di Lorenzo, 2017: Increasing coupling between NPGO and PDO leads to
         prolonged marine heatwaves in the Northeast Pacific. \emph{Geophys. Res. Lett.},
         \textbf{44}, 11663--11671.
+  \item Karlsson, K.-G., and Coauthors, 2023: CLARA-A3: The third edition of the AVHRR-based CM SAF
+        climate data record on clouds, radiation and surface albedo covering the period 1979 to
+        2023. \emph{Earth Syst. Sci. Data}, \textbf{15}, 4901--4926.
   \item Klavans, J. M., P. N. DiNezio, A. C. Clement, C. Deser, T. M. Shanahan, and M. A. Cane,
         2025: Human emissions drive recent trends in North Pacific climate variations.
         \emph{Nature}, \textbf{644}, 684--692.
   \item Larson, S. M., Y. Okumura, K. Bellomo, and M. L. Breeden, 2022: Destructive interference of
         ENSO on North Pacific SST and North American precipitation associated with Aleutian low
         variability. \emph{J. Climate}, \textbf{35}, 3567--3585.
+  \item Lawrence, M. G., 2005: The relationship between relative humidity and the dewpoint
+        temperature in moist air: A simple conversion and applications. \emph{Bull. Amer.
+        Meteor. Soc.}, \textbf{86}, 225--234.
   \item Liguori, G., and E. Di Lorenzo, 2018: Meridional modes and increasing Pacific decadal
         variability under anthropogenic forcing. \emph{Geophys. Res. Lett.}, \textbf{45}, 983--991.
   \item Litzow, M. A., and Coauthors, 2020: The changing physical and ecological meanings of North
@@ -1486,6 +1804,9 @@ Pacific pacemaker ensemble reproduces the rise & yes & no & no \\
         heatwaves. \emph{Nat. Commun.}, \textbf{16}, 9935.
   \item Newman, M., and Coauthors, 2016: The Pacific decadal oscillation, revisited.
         \emph{J. Climate}, \textbf{29}, 4399--4427.
+  \item Park, S., C. Deser, and M. A. Alexander, 2005: Estimation of the surface heat flux response
+        to sea surface temperature anomalies over the global oceans. \emph{J. Climate},
+        \textbf{18}, 4582--4599.
   \item Penland, C., and L. Matrosova, 1994: A balance condition for stochastic numerical models
         with application to the El Niño--Southern Oscillation. \emph{J. Climate}, \textbf{7},
         1352--1372.
@@ -1505,6 +1826,8 @@ Pacific pacemaker ensemble reproduces the rise & yes & no & no \\
   \item Wills, R. C. J., Y. Dong, C. Proistosescu, K. C. Armour, and D. S. Battisti, 2022:
         Systematic climate model biases in the large-scale patterns of recent sea-surface temperature
         and sea-level pressure change. \emph{Geophys. Res. Lett.}, \textbf{49}, e2022GL100011.
+  \item Wood, R., and C. S. Bretherton, 2006: On the relationship between stratiform low cloud
+        cover and lower-tropospheric stability. \emph{J. Climate}, \textbf{19}, 6425--6432.
   \item Xing, C., S. Stevenson, E. Di Lorenzo, M. Newman, A. Capotondi, J. T. Fasullo, and N. Maher,
         2025: Apparent changes in Pacific decadal variability caused by anthropogenically induced
         mean state modulations. \emph{Geophys. Res. Lett.}, \textbf{52}, e2025GL116499.
